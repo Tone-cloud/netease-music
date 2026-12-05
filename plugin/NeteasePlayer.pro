@@ -35,6 +35,6 @@ LIBS += -lQt5Qml
 QMAKE_CXXFLAGS += -Wno-deprecated-declarations -Wno-unused-parameter
 QMAKE_LFLAGS += -Wl,--as-needed
 
-# 安装路径（打包时用）
-target.path = /userdisk/PenMods/plugins/netease_music
+# 安装路径（打包时用；与 metadata.json / QML 里的插件目录一致）
+target.path = /userdisk/PenMods/plugins/com.netease.music
 INSTALLS += target
