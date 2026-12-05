@@ -1,4 +1,4 @@
-﻿import QtQuick 2.12
+import QtQuick 2.12
 import NeteasePlayer 1.0
 import "../components"
 
@@ -18,7 +18,6 @@ Rectangle {
     signal prevSong()
     signal nextSong()
     signal downloadRequested(var song, bool withLyrics)
-    signal autoNext()               // 播放结束后请求自动续播下一首
 
     // ── 属性 ──
     property NeteasePlayer player: null
@@ -65,6 +64,16 @@ Rectangle {
         playerPage.playUrl = ""
     }
 
+    // 从其它页面返回时 PlayerPage 是新对象，onCurrentSongChanged 不会为初始值触发，
+    // 这里补一次状态提示，避免顶着一张「就绪」的空状态。
+    Component.onCompleted: {
+        if (!currentSong) return
+        if (currentSong.downloaded === true)
+            setPlayState("idle", "已下载，可点击播放")
+        else
+            setPlayState("idle", "已选中，下载后再点击播放")
+    }
+
     // ── 播放器信号监听 ──
     Connections {
         target: player
@@ -82,9 +91,8 @@ Rectangle {
         function onFinished() {
             flushScrobble()
             playerPage.caching = false
-            // 播放结束后按歌单顺序自动续播下一首
-            playerPage.autoPlayNext = true
-            playerPage.autoNext()
+            // 自动续播由 main.qml 的 handleTrackFinished() 统一处理：
+            // 页面离开后会被销毁，若在这里续播，翻到别的页面就不会自动切歌了。
         }
         function onErrorOccurred(msg) {
             playerPage.setPlayState("error", "错误: " + msg)

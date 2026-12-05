@@ -1,9 +1,15 @@
-name: Build NeteasePlayer Plugin
+name: Build Netease Music Plugin
+
 on:
   push:
     branches: [main]
     paths:
       - 'plugin/**'
+      - 'qml/**'
+      - 'go_server/**'
+      - 'metadata.json'
+      - 'package.ps1'
+      - 'build.sh'
       - '.github/workflows/**'
   workflow_dispatch:
 
@@ -39,36 +45,14 @@ jobs:
           ./qt-5.15.2-for-aarch64-dictpen-linux/bin/qmake --version
           echo "=== gcc version ==="
           aarch64-dictpen-linux-gnu-g++ --version | head -1
-          echo "=== Qt include modules ==="
-          ls qt-5.15.2-for-aarch64-dictpen-linux/include/ | head -40
           echo "=== QtQml exists? ==="
           ls -d qt-5.15.2-for-aarch64-dictpen-linux/include/QtQml 2>/dev/null || echo "QtQml NOT FOUND"
-          echo "=== QtQuick exists? ==="
-          ls -d qt-5.15.2-for-aarch64-dictpen-linux/include/QtQuick 2>/dev/null || echo "QtQuick NOT FOUND"
-          echo "=== dictpen mkspec ==="
-          ls qt-5.15.2-for-aarch64-dictpen-linux/mkspecs/dictpen/ 2>/dev/null || echo "dictpen mkspec NOT FOUND"
-      - name: Build with qmake
+
+      - name: Build plugin .so with qmake
         run: |
           cd plugin
-          echo "=== Running qmake ==="
           ../qt-5.15.2-for-aarch64-dictpen-linux/bin/qmake NeteasePlayer.pro 2>&1 | tee qmake.log
-          QMAKE_EXIT=${PIPESTATUS[0]}
-          echo "=== qmake exit code: $QMAKE_EXIT ==="
-          if [ $QMAKE_EXIT -ne 0 ]; then
-            echo "=== qmake failed, full log ==="
-            cat qmake.log
-            exit 1
-          fi
-          echo "=== qmake done, running make ==="
           make -j$(nproc) 2>&1 | tee make.log
-          MAKE_EXIT=${PIPESTATUS[0]}
-          echo "=== make exit code: $MAKE_EXIT ==="
-          if [ $MAKE_EXIT -ne 0 ]; then
-            echo "=== make failed, last 80 lines ==="
-            tail -80 make.log
-            exit 1
-          fi
-          echo "=== make done ==="
           ls -lh ../build/
 
       - name: Strip debug symbols
@@ -76,8 +60,53 @@ jobs:
           aarch64-dictpen-linux-gnu-strip build/libnetease_player.so
           ls -lh build/libnetease_player.so
 
-      - name: Upload artifact
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Build Go server (linux/arm64)
+        run: |
+          cd go_server
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 \
+            go build -trimpath -ldflags="-s -w" -o ../server .
+          ls -lh ../server
+
+      - name: Package installable zip
+        run: |
+          python3 - <<'PY'
+          import os, shutil, stat, zipfile
+          root = "build/package/com.netease.music"
+          shutil.rmtree("build/package", ignore_errors=True)
+          os.makedirs(root)
+          shutil.copy("metadata.json", root)
+          shutil.copy("icon.png", root)
+          shutil.copy("server", root)
+          shutil.copy("build/libnetease_player.so", root)
+          shutil.copytree("qml", os.path.join(root, "qml"))
+          out = "com.netease.music.zip"
+          exec_files = {"server", "libnetease_player.so"}
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+              for dp, dns, fns in os.walk("build/package"):
+                  dns.sort(); fns.sort()
+                  for fn in fns:
+                      full = os.path.join(dp, fn)
+                      arc = os.path.relpath(full, "build/package").replace(os.sep, "/")
+                      zi = zipfile.ZipInfo.from_file(full, arc)
+                      zi.external_attr = (stat.S_IFREG | (0o755 if fn in exec_files else 0o644)) << 16
+                      zi.compress_type = zipfile.ZIP_DEFLATED
+                      z.writestr(zi, open(full, "rb").read())
+          print("packaged", out, os.path.getsize(out), "bytes")
+          PY
+
+      - name: Upload .so artifact
         uses: actions/upload-artifact@v4
         with:
           name: libnetease_player
           path: build/libnetease_player.so
+
+      - name: Upload installable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: com.netease.music
+          path: com.netease.music.zip

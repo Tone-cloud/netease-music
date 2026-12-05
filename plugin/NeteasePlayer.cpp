@@ -1,4 +1,4 @@
-﻿#include "NeteasePlayer.h"
+#include "NeteasePlayer.h"
 #include <QDebug>
 #include <QProcess>
 #include <QUrl>
@@ -6,9 +6,11 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QDirIterator>
+#include <QDir>
 #include <QFile>
-#include <dlfcn.h>
 #include <QFileInfo>
+#include <QCryptographicHash>
+#include <dlfcn.h>
 
 #include <elf.h>
 #include <fcntl.h>
@@ -18,6 +20,17 @@
 #include <cstdlib>
 
 #include <QHash>
+
+// 宿主 YMediaPlayerManager::playState() 的取值。
+// 与 PenMods 的 YEnum.h / doc/REVERSE_ENGINEERING.md 一致：
+//   0 = PLAYING, 1 = PAUSED, 2 = STOPPED
+// 旧代码按 0=STOPPED / 2=PLAYING 处理，会导致播放被立刻暂停、
+// 且播完检测永远不触发（自动切歌失效）。
+enum HostPlayState {
+    HOST_PLAYING = 0,
+    HOST_PAUSED  = 1,
+    HOST_STOPPED = 2,
+};
 
 // ========== ELF .symtab 符号解析器（带缓存） ==========
 // dlsym 只能查 .dynsym（动态符号表），有道主程序的 C++ 符号在 .symtab（静态符号表）中，
@@ -322,10 +335,10 @@ void NeteasePlayer::setPlaying(bool p) {
 
 void NeteasePlayer::startServer(const QString &path) {
     if (path.isEmpty()) return;
-    // 先杀掉旧进程
+    // 先杀掉旧进程（QML 侧只在 /ping 失败后才会调用本函数，避免误杀正在下载的服务）
     QProcess::execute("pkill", QStringList() << "-f" << path);
-    // 确保有执行权限，然后启动（用 sh -c 确保 chmod 成功后再启动）
-    QString cmd = QString("chmod +x %1 && %1").arg(path);
+    // 确保有执行权限，然后启动。输出写日志，便于 adb shell 排查启动失败。
+    QString cmd = QString("chmod +x '%1' && '%1' >>/tmp/netease-server.log 2>&1").arg(path);
     bool ok = QProcess::startDetached("sh", QStringList() << "-c" << cmd);
     qInfo() << "Started server:" << path << "success:" << ok;
 }
@@ -333,6 +346,34 @@ void NeteasePlayer::startServer(const QString &path) {
 void NeteasePlayer::execDetached(const QString &cmd) {
     if (cmd.isEmpty()) return;
     QProcess::startDetached("sh", QStringList() << "-c" << cmd);
+}
+
+// 宿主按文件后缀选择解码路径；非 .mp3 文件需要给宿主一个 <原名>.mp3 的软链接，
+// 否则 flac/m4a/wav/ogg 会被当成未知格式（PenMods 的 MusicPlayer 也是这么做的）。
+// 链接保留到进程结束：暂停中的会话仍可能持有该路径，不能边播边删。
+static QString prepareTempAudioLink(const QString &filePath) {
+    if (filePath.endsWith(".mp3", Qt::CaseInsensitive)) return filePath;
+
+    QFileInfo fi(filePath);
+    const QByteArray hash =
+        QCryptographicHash::hash(filePath.toUtf8(), QCryptographicHash::Sha1).toHex().left(8);
+    const QString dir =
+        QString("/userdata/PenMods/netease-audiolinks/%1")
+            .arg(QString::fromLatin1(hash.constData(), hash.size()));
+    if (!QDir().mkpath(dir)) {
+        qWarning() << "[NeteasePlayer] cannot create audiolink dir:" << dir;
+        return filePath;
+    }
+
+    const QString linkPath = dir + "/" + fi.completeBaseName() + ".mp3";
+    // 同一首歌重复播放时重建链接：目标不变，宿主已打开的 fd 不受影响。
+    QFile::remove(linkPath);
+    if (!QFile::link(fi.absoluteFilePath(), linkPath)) {
+        qWarning() << "[NeteasePlayer] cannot create audiolink:" << linkPath
+                   << "->" << fi.absoluteFilePath();
+        return filePath;
+    }
+    return linkPath;
 }
 
 void NeteasePlayer::playWithSystemPlayer(const QString &filePath) {
@@ -436,7 +477,8 @@ void NeteasePlayer::playWithSystemPlayer(const QString &filePath) {
     entity->mIsDir           = false;
     entity->mDownloadState   = 1;  // DownloadState::SUCCEED (PenMods 枚举值)
     entity->mTitle           = fi.fileName();
-    entity->mLocalFile       = filePath;  // mp3 直接用原路径，不需要软链接
+    // 非 mp3 交给宿主时需要临时 .mp3 软链接（见 prepareTempAudioLink）
+    entity->mLocalFile       = prepareTempAudioLink(filePath);
     // 查找同目录同名 .lrc，交给系统播放器显示歌词
     bool hasLrc = false;
     {
@@ -464,15 +506,19 @@ void NeteasePlayer::playWithSystemPlayer(const QString &filePath) {
         qDebug() << "[NeteasePlayer] step6: showAudioPlayer done";
     }
 
-    // ========== Step 7: 检查播放状态，未播放则调用 onClickedPlay ==========
+    // ========== Step 7: 校正播放状态 ==========
     if (mpm && playState && onClickedPlay) {
         int state = playState(mpm);
-        qDebug() << "[NeteasePlayer] step7: playState=" << state << "(PLAYING=2)";
-        if (state != 2) {  // PlayState::PLAYING
+        qDebug() << "[NeteasePlayer] step7: playState=" << state
+                 << "(PLAYING=0/PAUSED=1/STOPPED=2)";
+        // 只有「没在播放」时才需要补一次播放点击；正在播放时再点会变成暂停。
+        if (state != HOST_PLAYING) {
             qDebug() << "[NeteasePlayer] step7: not playing, calling onClickedPlay...";
             onClickedPlay(mpm);
             qDebug() << "[NeteasePlayer] step7: onClickedPlay done";
         }
+        // 歌词标记与关闭单曲循环必须每次都执行：playAudio 可能已经直接进入播放态，
+        // 此时上面的 onClickedPlay 分支不会走到。
         if (setHasLrc) {
             setHasLrc(mpm, hasLrc);
             qDebug() << "[NeteasePlayer] step7: setHasLrc =" << hasLrc << "lrc=" << entity->mLrcFile;
@@ -485,7 +531,10 @@ void NeteasePlayer::playWithSystemPlayer(const QString &filePath) {
     }
 
     // ========== 清理 ==========
-    delete[] memory;
+    // 宿主会拷贝实体；这里按 PenMods 的做法销毁实体本身（而不是只释放 char[]），
+    // 否则实体里的 QString/QObject 成员不会析构，每首歌泄漏一份。
+    delete entity;
+    entity = nullptr;
     m_source = filePath;
     emit sourceChanged(filePath);
     setPlaying(true);
@@ -570,13 +619,13 @@ void NeteasePlayer::checkSystemPlayerState() {
     if (!mpm) return;
 
     int state = playState(mpm);
-    // PlayState: 0=STOPPED, 1=PAUSED, 2=PLAYING
-    if (state == 2) {
+    // PlayState: 0=PLAYING, 1=PAUSED, 2=STOPPED
+    if (state == HOST_PLAYING) {
         m_sawPlaying = true;
         return;
     }
-    // 暂停(1)不算播放结束；只有「播放过且已停止(0)」才认为这首放完了
-    if (state == 0 && m_sawPlaying) {
+    // 暂停(1)不算播放结束；只有「播放过且已停止(2)」才认为这首放完了
+    if (state == HOST_STOPPED && m_sawPlaying) {
         qDebug() << "[NeteasePlayer] system player finished, state=" << state;
         m_systemPlayerTimer->stop();
         m_usingSystemPlayer = false;

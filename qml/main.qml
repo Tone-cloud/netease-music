@@ -1,4 +1,4 @@
-﻿import QtQuick 2.12
+import QtQuick 2.12
 import NeteasePlayer 1.0
 import "pages" as Pages
 import "components"
@@ -13,14 +13,27 @@ Rectangle {
     signal backButtonClicked()
 
     // ── 常量 ──
-    property string pluginDir: "/userdisk/PenMods/plugins/com.netease.music"
+    // 插件管理器创建页面时会注入 pluginName（见 PluginManager.qml 的 show()），
+    // 这里声明出来避免 "Cannot assign to non-existent property" 警告。
+    property string pluginName: ""
+    // 从 main.qml 自身 URL 推导插件目录，避免插件被装到非默认目录时 server 路径失效。
+    readonly property string pluginDir: {
+        var u = Qt.resolvedUrl(".").toString()
+        if (u.indexOf("file://") === 0) u = u.substring(7)
+        else if (u.indexOf("file:") === 0) u = u.substring(5)
+        if (u.length > 1 && u.charAt(u.length - 1) === "/") u = u.substring(0, u.length - 1)
+        return decodeURIComponent(u)
+    }
     property string serverBin: pluginDir + "/server"
     property string serverUrl: "http://127.0.0.1:8002"
 
     // ── 全局播放器 ──
+    // 自动续播统一放在这里：PlayerPage 在离开页面时会被销毁，
+    // 若由页面监听 finished，用户一边听歌一边翻其它页面就不会自动切歌。
+    // 注意只保留这一个 finished 监听，页面里不要再挂一份，否则会连跳两首。
     NeteasePlayer {
         id: player
-        onFinished: { if (root.playlist.length > 0) root.playNext() }
+        onFinished: root.handleTrackFinished()
         onErrorOccurred: function(msg) { root.showToast("播放错误: " + msg) }
     }
 
@@ -75,11 +88,9 @@ Rectangle {
             state.playlistId = playlistId
             state.playlistIdx = playlistIdx
         }
-        if (page === "player") {
-            state.currentSong = currentSong
-            state.playlist = playlist
-            state.currentIndex = currentIndex
-        }
+        // 播放页不用缓存：currentSong / playlist / currentIndex 是 root 上的全局属性，
+        // 离开页面不会丢。反而在 playSong() 里刚设置新歌后 navigateTo("player")
+        // 会走 restorePageState()，把旧歌恢复回来 —— 表现为「点了新歌还是放上一首」。
         return state
     }
 
@@ -88,11 +99,6 @@ Rectangle {
         if (page === "playlist") {
             if (state.playlistId !== undefined) playlistId = state.playlistId
             if (state.playlistIdx !== undefined) playlistIdx = state.playlistIdx
-        }
-        if (page === "player") {
-            if (state.currentSong !== undefined) currentSong = state.currentSong
-            if (state.playlist !== undefined) playlist = state.playlist
-            if (state.currentIndex !== undefined) currentIndex = state.currentIndex
         }
     }
 
@@ -184,6 +190,7 @@ Rectangle {
 
         // ── 首页 ──
         Loader {
+            id: homeLoader
             active: true
             visible: currentPage === "home"
             anchors.fill: parent
@@ -258,6 +265,7 @@ Rectangle {
 
         // ── 播放器页 ──
         Loader {
+            id: playerLoader
             active: currentPage === "player"
             visible: currentPage === "player"
             anchors.fill: parent
@@ -277,12 +285,6 @@ Rectangle {
                         // 正在播放时按下一首，切过去后继续播放
                         if (playerPage.playState === "playing") playerPage.autoPlayNext = true
                         root.playNext()
-                    }
-                    onAutoNext: {
-                        if (!root.playNextDownloaded()) {
-                            playerPage.autoPlayNext = false
-                            playerPage.setPlayState("idle", "本歌单已播放完毕")
-                        }
                     }
                     onDownloadRequested: function(song, withLyrics) { root.downloadSong(song, withLyrics) }
                 }
@@ -335,14 +337,29 @@ Rectangle {
     }
 
     // ── 启动 Go server ──
+    // 插件页每次打开都会重建，不能无条件 pkill 后重启：正在后台下载/播放时
+    // 重启 server 会中断任务。先 ping，只有连不上才启动。
     function startServer() {
         if (serverStarting) return
         serverStarting = true
         ApiClient.baseUrl = serverUrl
-        player.startServer(serverBin)
-        serverStatus = "服务启动中..."
-        serverCheckTimer.attempts = 0
-        serverCheckTimer.start()
+        ApiClient.ping(function(ok) {
+            if (ok) {
+                serverStatus = "已连接"
+                serverStarting = false
+                ApiClient.offlineMode(function(d) {
+                    if (d && d.code === 200) root.offlineMode = !!d.offline
+                })
+                checkLogin()
+                refreshHome()
+                loadDownloadedIds()
+                return
+            }
+            player.startServer(serverBin)
+            serverStatus = "服务启动中..."
+            serverCheckTimer.attempts = 0
+            serverCheckTimer.start()
+        })
     }
 
     Timer {
@@ -362,13 +379,32 @@ Rectangle {
                         if (d && d.code === 200) root.offlineMode = !!d.offline
                     })
                     checkLogin()
+                    refreshHome()
+                    loadDownloadedIds()
                 }
             })
             if (attempts > 20) {
                 serverStatus = "连接超时"
                 serverCheckTimer.stop()
                 serverStarting = false
+                root.showToast("后端连接超时，请查看 /tmp/netease-server.log")
             }
+        }
+    }
+
+    function refreshHome() {
+        // 首页创建时 server 往往还没就绪，首次推荐请求会失败；
+        // server 连上后延迟补拉一次（HomePage 自己会做 loading 去重）。
+        homeReloadTimer.restart()
+    }
+
+    Timer {
+        id: homeReloadTimer
+        interval: 800
+        repeat: false
+        onTriggered: {
+            if (homeLoader.item && typeof homeLoader.item.loadRecommend === "function")
+                homeLoader.item.loadRecommend()
         }
     }
 
@@ -407,7 +443,8 @@ Rectangle {
                 console.log("[login] 登录成功" + (offlineMode ? "（离线缓存）" : "") + "，开始签到...")
                 // 离线时跳过签到（上游不可达会白等超时）
                 if (!offlineMode) autoSignin()
-                loadDownloadedIds()
+                // 已下载列表是本地数据，不依赖登录；统一在 server 就绪时加载，
+                // 这样未登录时点已下载的歌也不会被误判成「未下载」。
             } else {
                 isLoggedIn = false
                 userInfo = null
@@ -531,6 +568,24 @@ Rectangle {
         currentSong = s
     }
 
+    // 播放结束：按歌单顺序续播下一首「已下载」的歌曲。
+    // 放在根对象上统一处理，这样用户离开播放页去翻歌单时也能继续连播。
+    function handleTrackFinished() {
+        if (playlist.length === 0) return
+        if (playNextDownloaded()) {
+            var s = currentSong
+            if (s && s.localPath) {
+                player.play(s.localPath)
+            } else {
+                showToast("下一首还未下载")
+            }
+            return
+        }
+        if (playerLoader.item)
+            playerLoader.item.setPlayState("idle", "本歌单已播放完毕")
+        showToast("本歌单已播放完毕")
+    }
+
     function downloadSong(song, includeLyrics) {
         if (!song) return
         transferBusy = true
@@ -607,7 +662,7 @@ Rectangle {
             root.transferLabel = (s.action === "download" ? "下载中" : (s.action === "cache" ? "缓存中" : "处理中"))
             root.transferFileName = s.fileName || root.transferFileName
             if (!s.running && s.finished) {
-                root.transferStatusTimer.stop()
+                transferStatusTimer.stop()
                 root.transferBusy = false
                 root.transferLabel = "完成"
             }

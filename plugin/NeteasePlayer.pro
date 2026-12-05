@@ -27,7 +27,9 @@ LIBS += -L$$PWD/../qt-5.15.2-for-aarch64-dictpen-linux/lib
 exists($$PWD/../dictpen-libs) {
     LIBS += -L$$PWD/../dictpen-libs
 }
-LIBS += -lQt5Qml -lGLESv2 -lEGL -lmali
+# 只链接实际用到的 Qt 模块；插件不碰 GL/EGL，多余的 -lmali/-lGLESv2/-lEGL
+# 只会在缺少这些库的固件上让 QLibrary 直接加载失败。
+LIBS += -lQt5Qml
 
 # 编译选项
 QMAKE_CXXFLAGS += -Wno-deprecated-declarations -Wno-unused-parameter

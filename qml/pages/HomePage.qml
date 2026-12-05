@@ -1,4 +1,4 @@
-﻿import QtQuick 2.12
+import QtQuick 2.12
 import "../components"
 
 Rectangle {
@@ -212,6 +212,7 @@ Rectangle {
         }
 
         Row {
+            id: tabRow
             width: parent.width - 16
             anchors.centerIn: parent
             spacing: 4
@@ -258,7 +259,7 @@ Rectangle {
                 ]
 
                 TabButton {
-                    width: parent.tabButtonWidth
+                    width: tabRow.tabButtonWidth
                     height: 20
                     selected: homePage.tabIndex === modelData.idx
                     text: modelData.label

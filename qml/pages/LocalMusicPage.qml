@@ -285,6 +285,10 @@ Rectangle {
 
             MouseArea {
                 id: fileMouse
+                // 放在内容层下面：整行点击仍然生效，但删除按钮/分组标题的
+                // MouseArea 才能优先收到事件。原先它声明在最后且默认 z，
+                // 会盖住删除按钮，导致「删除」永远点不到。
+                z: -1
                 anchors.fill: parent
                 onClicked: {
                     if (modelData.isHeader === true) localPage.toggleGroup(modelData.folder)
@@ -311,6 +315,8 @@ Rectangle {
             anchors.centerIn: parent
             border.color: Theme.borderLight
             border.width: 1
+            // 必须高于外层的全屏 MouseArea，否则「删除/取消」点击会被背景吞掉
+            z: 1
 
             Column {
                 anchors.fill: parent

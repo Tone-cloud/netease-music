@@ -1,4 +1,4 @@
-﻿import QtQuick 2.12
+import QtQuick 2.12
 import "../components"
 
 Rectangle {
@@ -21,6 +21,7 @@ Rectangle {
     property var userPlaylists: []
     property bool loading: false
     property bool offlineMode: false   // 离线模式：用户信息走本地缓存
+    property string loadedUid: ""      // 已加载过数据的用户，避免重复请求
     readonly property bool isLoggedIn: userPage.userInfo !== null
     readonly property string vipLabel: {
         var t = 0, lv = 0, redLv = 0, assoc = false
@@ -612,10 +613,27 @@ Rectangle {
         }, function(e) { console.log("[user] level error:", e) })
     }
 
-    Component.onCompleted: {
-        if (userPage.userInfo) {
-            loadUserPlaylists()
-            loadUserDetail()
-        }
+    // 登录态可能晚于本页创建（启动时 /login/status 还没返回），
+    // 所以不能只在 Component.onCompleted 里加载一次。
+    function ensureLoaded() {
+        if (!userPage.userInfo || !userPage.userInfo.userId) return
+        var uid = String(userPage.userInfo.userId)
+        if (userPage.loadedUid === uid) return
+        userPage.loadedUid = uid
+        loadUserPlaylists()
+        loadUserDetail()
     }
+
+    onUserInfoChanged: {
+        if (!userPage.userInfo) {
+            userPage.loadedUid = ""
+            userPage.userDetail = null
+            userPage.userLevel = null
+            userPage.userPlaylists = []
+            return
+        }
+        ensureLoaded()
+    }
+
+    Component.onCompleted: ensureLoaded()
 }

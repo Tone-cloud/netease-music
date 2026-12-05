@@ -1,4 +1,4 @@
-﻿pragma Singleton
+pragma Singleton
 import QtQuick 2.12
 
 QtObject {
@@ -69,10 +69,14 @@ QtObject {
         xhr.send(JSON.stringify(body))
     }
 
-    // 健康检查
+    // 健康检查。只有 api 版本匹配才算「可用」：
+    // 插件升级后旧的 server 进程可能还在跑，接口不兼容，需要让 QML 重启它。
     function ping(onSuccess) {
-        get("/ping", function(d) { if (onSuccess) onSuccess(d.code === 200) },
-            function() { if (onSuccess) onSuccess(false) })
+        get("/ping", function(d) {
+            if (onSuccess) onSuccess(!!d && d.code === 200 && d.api >= 2)
+        }, function() {
+            if (onSuccess) onSuccess(false)
+        })
     }
 
     // 搜索
@@ -201,10 +205,21 @@ QtObject {
 
     function clearSearchHistory(onSuccess, onError) {
         var xhr = new XMLHttpRequest()
-        xhr.open("DELETE", "http://127.0.0.1:8002/search/history")
+        xhr.timeout = 10000
+        // 用 baseUrl，避免 server 端口/地址调整后这里仍请求旧地址
+        xhr.open("DELETE", baseUrl + "/search/history")
         xhr.onreadystatechange = function() {
-            if (xhr.readyState === 4 && onSuccess) onSuccess(JSON.parse(xhr.responseText || "{}"))
+            if (xhr.readyState !== 4) return
+            if (xhr.status === 200) {
+                var d = {}
+                try { d = JSON.parse(xhr.responseText || "{}") } catch (e) {}
+                if (onSuccess) onSuccess(d)
+            } else if (onError) {
+                onError("HTTP " + xhr.status)
+            }
         }
+        xhr.onerror = function() { if (onError) onError("网络错误") }
+        xhr.ontimeout = function() { if (onError) onError("请求超时") }
         xhr.send()
     }
 

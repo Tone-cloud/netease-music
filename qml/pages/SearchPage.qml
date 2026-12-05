@@ -1,4 +1,4 @@
-﻿import QtQuick 2.12
+import QtQuick 2.12
 import "../components"
 
 Rectangle {
@@ -387,6 +387,9 @@ Rectangle {
 
             MouseArea {
                 id: itemMouse
+                // 放到内容层下面，让行内播放按钮自己接收点击（有按压反馈）；
+                // 点其它位置仍然整行播放。
+                z: -1
                 anchors.fill: parent
                 onClicked: searchPage.playSong(modelData)
             }

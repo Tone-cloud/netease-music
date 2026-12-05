@@ -1,4 +1,4 @@
-﻿package main
+package main
 
 import (
 	"crypto/md5"
@@ -15,9 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
-
 )
-
 
 var (
 	client    *http.Client
@@ -82,8 +80,9 @@ func clearUserCache() {
 }
 
 // 用户相关接口统一出口：
-//   离线模式开启 → 只读缓存，不请求上游（避免离线时 30s 超时等待）；
-//   离线模式关闭 → 先请求上游并更新缓存，上游失败时回退缓存兜底。
+//
+//	离线模式开启 → 只读缓存，不请求上游（避免离线时 30s 超时等待）；
+//	离线模式关闭 → 先请求上游并更新缓存，上游失败时回退缓存兜底。
 func serveUserEndpoint(w http.ResponseWriter, key string, fetch func() ([]byte, error)) {
 	userCacheMu.Lock()
 	offline := offlineMode
@@ -129,11 +128,11 @@ func writeUserCache(w http.ResponseWriter, key string) {
 }
 
 const (
-	listenAddr = "127.0.0.1:8002"
-	baseAPI    = "https://music.163.com"
-	musicDir   = "/userdisk/Music/netease"
-	cacheDir   = "/userdisk/Music/netease/cache"
-	localMusicRoot = "/userdisk/Music"
+	listenAddr        = "127.0.0.1:8002"
+	baseAPI           = "https://music.163.com"
+	musicDir          = "/userdisk/Music/netease"
+	cacheDir          = "/userdisk/Music/netease/cache"
+	localMusicRoot    = "/userdisk/Music"
 	searchHistoryFile = "/userdisk/Music/netease/search_history.json"
 )
 
@@ -172,13 +171,13 @@ type TransferStatus struct {
 }
 
 var (
-	batchMu      sync.Mutex
-	batchTasks   []BatchTask
-	batchIdx     int
-	batchStatus  BatchStatus
-	batchCancel  bool
-	batchRunning bool
-	transferMu   sync.Mutex
+	batchMu        sync.Mutex
+	batchTasks     []BatchTask
+	batchIdx       int
+	batchStatus    BatchStatus
+	batchCancel    bool
+	batchRunning   bool
+	transferMu     sync.Mutex
 	transferStatus TransferStatus
 )
 
@@ -564,7 +563,6 @@ func randomHex(n int) string {
 
 // 导入 cookies（支持 JSON 格式和字符串格式）
 
-
 // ── 工具函数 ──
 
 func writeJSON(w http.ResponseWriter, data interface{}) {
@@ -655,7 +653,9 @@ func simpleGet(path string) ([]byte, error) {
 // ── 处理器 ──
 
 func handlePing(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]interface{}{"code": 200, "msg": "pong"})
+	// api 版本用于让 QML 判断后台是否还是插件升级前拉起的旧进程。
+	// 旧 server 没有这个字段，QML 会重启它；改动协议时递增。
+	writeJSON(w, map[string]interface{}{"code": 200, "msg": "pong", "api": 2})
 }
 
 func handleSearch(w http.ResponseWriter, r *http.Request) {
@@ -810,8 +810,8 @@ if(!v){alert("请输入 MUSIC_U");return}
 fetch("/cookies/import",{method:"POST",headers:{"Content-Type":"application/json"},
 body:JSON.stringify({MUSIC_U:v})}).then(r=>r.json()).then(d=>{
 if(d.code===200){document.getElementById("result").innerHTML='<span style="color:green">登录成功！可以关闭此页面，回到词典笔查看</span>'}
-else{document.getElementById("result").innerHTML='<span style="color:red">失败: "+(d.msg||"未知错误")+"</span>'}
-}).catch(e=>{document.getElementById("result").innerHTML='<span style="color:red">请求失败: "+e+"</span>'})}</script>
+else{document.getElementById("result").innerHTML='<span style="color:red">失败: '+(d.msg||"未知错误")+'</span>'}
+}).catch(e=>{document.getElementById("result").innerHTML='<span style="color:red">请求失败: '+e+'</span>'})}</script>
 </body></html>`))
 }
 
@@ -945,7 +945,9 @@ func handlePersonalFM(w http.ResponseWriter, r *http.Request) {
 // ── 最近播放记录 ──
 func handleRecentSong(w http.ResponseWriter, r *http.Request) {
 	limit := r.URL.Query().Get("limit")
-	if limit == "" { limit = "100" }
+	if limit == "" {
+		limit = "100"
+	}
 	// 最近播放是 GET 接口，不是 weapi POST
 	data, err := simpleGet("/api/record/recent/song?limit=" + limit)
 	if err != nil {
@@ -955,6 +957,7 @@ func handleRecentSong(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Write(data)
 }
+
 // ── 喜欢/取消喜欢音乐 ──
 func handleLike(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
@@ -1222,12 +1225,12 @@ func handleDownloads(w http.ResponseWriter, r *http.Request) {
 			lrcPath = ""
 		}
 		list = append(list, map[string]interface{}{
-			"id": metadata.ID,
-			"name": metadata.Name,
-			"artist": metadata.Artist,
-			"path": path,
-			"size": fmt.Sprintf("%.1fMB", float64(info.Size())/1024/1024),
-			"lrc": lrcOK,
+			"id":      metadata.ID,
+			"name":    metadata.Name,
+			"artist":  metadata.Artist,
+			"path":    path,
+			"size":    fmt.Sprintf("%.1fMB", float64(info.Size())/1024/1024),
+			"lrc":     lrcOK,
 			"lrcPath": lrcPath,
 		})
 		return nil
@@ -1424,7 +1427,10 @@ func downloadFile(url, dest string) error {
 }
 
 func downloadFileWithProgress(url, dest, action string) error {
-	os.MkdirAll(filepath.Dir(dest), 0755)
+	dir := filepath.Dir(dest)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return err
@@ -1442,11 +1448,21 @@ func downloadFileWithProgress(url, dest, action string) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	out, err := os.Create(dest)
+	// 先写临时文件，成功后再 rename。
+	// 直接写目标文件的旧实现会在断网/取消时留下半截 .mp3，
+	// 下次 /download 看到文件已存在就直接返回成功，歌曲永久损坏。
+	out, err := os.CreateTemp(dir, ".part-*")
 	if err != nil {
 		return err
 	}
-	defer out.Close()
+	tmpName := out.Name()
+	committed := false
+	defer func() {
+		out.Close()
+		if !committed {
+			os.Remove(tmpName)
+		}
+	}()
 
 	total := resp.ContentLength
 	if total <= 0 {
@@ -1460,6 +1476,7 @@ func downloadFileWithProgress(url, dest, action string) error {
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
 			if _, wErr := out.Write(buf[:n]); wErr != nil {
+				updateTransferStatus(action, updatedName, total, written, false, wErr.Error())
 				return wErr
 			}
 			written += int64(n)
@@ -1471,9 +1488,24 @@ func downloadFileWithProgress(url, dest, action string) error {
 			break
 		}
 		if readErr != nil {
+			updateTransferStatus(action, updatedName, total, written, false, readErr.Error())
 			return readErr
 		}
 	}
+	if err := out.Sync(); err != nil {
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	// CreateTemp 默认 0600；音乐文件给 0644，方便其它进程（文件管理器/播放器）读取。
+	if err := os.Chmod(tmpName, 0644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, dest); err != nil {
+		return err
+	}
+	committed = true
 	if total > 0 {
 		updateTransferStatus(action, updatedName, total, total, false, "")
 	} else {
@@ -1487,13 +1519,19 @@ func downloadFileWithProgress(url, dest, action string) error {
 // 清理超过 7 天的缓存文件，避免缓存目录无限增长
 func cleanOldCache() {
 	files, err := os.ReadDir(cacheDir)
-	if err != nil { return }
+	if err != nil {
+		return
+	}
 	now := time.Now()
 	cleaned := 0
 	for _, f := range files {
-		if f.IsDir() { continue }
+		if f.IsDir() {
+			continue
+		}
 		info, err := f.Info()
-		if err != nil { continue }
+		if err != nil {
+			continue
+		}
 		if now.Sub(info.ModTime()) > 7*24*time.Hour {
 			os.Remove(filepath.Join(cacheDir, f.Name()))
 			cleaned++
@@ -1509,15 +1547,18 @@ func sanitizeFilename(name string) string {
 	return strings.TrimSpace(replacer.Replace(name))
 }
 
-
 // ── 搜索历史持久化 ──
 // 保存到本地 JSON 文件，重启后不丢失
 
 func loadSearchHistory() []string {
 	data, err := os.ReadFile(searchHistoryFile)
-	if err != nil { return []string{} }
+	if err != nil {
+		return []string{}
+	}
 	var list []string
-	if err := json.Unmarshal(data, &list); err != nil { return []string{} }
+	if err := json.Unmarshal(data, &list); err != nil {
+		return []string{}
+	}
 	return list
 }
 
@@ -1533,19 +1574,28 @@ func handleSearchHistory(w http.ResponseWriter, r *http.Request) {
 		list := loadSearchHistory()
 		writeJSON(w, map[string]interface{}{"code": 200, "history": list})
 	case "POST":
-		var req struct { Keyword string `json:"keyword"` }
+		var req struct {
+			Keyword string `json:"keyword"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, "JSON 解析失败")
 			return
 		}
 		kw := strings.TrimSpace(req.Keyword)
-		if kw == "" { writeError(w, "关键词为空"); return }
+		if kw == "" {
+			writeError(w, "关键词为空")
+			return
+		}
 		list := loadSearchHistory()
 		newList := []string{kw}
 		for _, item := range list {
-			if item != kw { newList = append(newList, item) }
+			if item != kw {
+				newList = append(newList, item)
+			}
 		}
-		if len(newList) > 20 { newList = newList[:20] }
+		if len(newList) > 20 {
+			newList = newList[:20]
+		}
 		saveSearchHistory(newList)
 		writeJSON(w, map[string]interface{}{"code": 200, "history": newList})
 	case "DELETE":
