@@ -394,10 +394,14 @@ Rectangle {
         ApiClient.localList(function(d) {
             localPage.loading = false
             localPage.offlineMode = false
-            if (d.code === 200 && d.files) {
+            if (d && d.code === 200 && d.files) {
                 localPage.files = d.files
                 localPage.groups = localPage.buildGroups(d.files)
                 localPage.rows = localPage.buildRows()
+            } else {
+                // HTTP 通了但接口报错（例如旧 server 不认这个路径）：同样走插件扫描
+                console.log("[local] /local/list 返回异常，切换到插件离线扫描")
+                localPage.loadFromPlugin()
             }
         }, function(e) {
             // server 不可用（离线/未启动）→ 插件直接扫描本地目录兜底

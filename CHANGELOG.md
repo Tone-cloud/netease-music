@@ -25,6 +25,8 @@
 
 - **播完跳两首**：`main.qml` 与 `PlayerPage` 同时监听 `finished`，索引被推进两次。
   现在只由 `main.qml` 的 `handleTrackFinished()` 统一续播 —— 用户离开播放页去翻歌单也能连播。
+  续播用 `Qt.callLater` 推迟到本轮 `finished` 分发之后，让 `PlayerPage` 先给上一首提交听歌记录，
+  否则记录会被当成新歌的 0 秒播放丢掉。
 - **点新歌却打开旧歌**：离开播放页时缓存了 `currentSong`，再次 `playSong()` 后
   `restorePageState("player")` 会把旧歌恢复回来。播放状态本来就在 root 全局属性上，
   已删除播放页的状态缓存。

@@ -33,7 +33,10 @@ Rectangle {
     // 注意只保留这一个 finished 监听，页面里不要再挂一份，否则会连跳两首。
     NeteasePlayer {
         id: player
-        onFinished: root.handleTrackFinished()
+        // 用 callLater 把续播推迟到本轮 finished 信号分发之后：
+        // PlayerPage 的 onFinished 还要先给「上一首」提交听歌记录，
+        // 若在这里同步切歌，记录会被当成新歌的 0 秒播放而丢弃。
+        onFinished: Qt.callLater(root.handleTrackFinished)
         onErrorOccurred: function(msg) { root.showToast("播放错误: " + msg) }
     }
 
