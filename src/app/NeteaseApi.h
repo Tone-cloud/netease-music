@@ -66,6 +66,15 @@ public:
     Q_INVOKABLE void importCookies(const QString &musicU, const QJSValue &onSuccess,
                                    const QJSValue &onError);
 
+    // ── 扫码 / 短信登录 ──
+    Q_INVOKABLE void qrLoginStart(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void qrLoginCheck(const QString &unikey, const QJSValue &onSuccess,
+                                  const QJSValue &onError);
+    Q_INVOKABLE void sendSmsCaptcha(const QString &phone, const QJSValue &onSuccess,
+                                    const QJSValue &onError);
+    Q_INVOKABLE void loginBySms(const QString &phone, const QString &captcha,
+                                const QJSValue &onSuccess, const QJSValue &onError);
+
     // ── 下载 / 本地 ──
     Q_INVOKABLE void download(const QJSValue &id, const QString &name, const QString &artist,
                               const QJSValue &withLyrics, const QJSValue &onSuccess,
@@ -101,11 +110,18 @@ private:
                   const QJSValue &onError);
     void getJson(const QString &path, const QJSValue &onSuccess, const QJSValue &onError);
 
+    void qrStartPlain(const QJSValue &onSuccess, const QJSValue &onError);
+    void deliverQr(const QString &unikey, const QJSValue &onSuccess, const QJSValue &onError,
+                   const QString &mode);
+    void absorbLoginCookies(const QString &cookieHeader);
+    void saveCookies();
+
     QJSEngine *m_engine = nullptr;
     NeteaseWeapi *m_weapi = nullptr;
     NeteaseDownloads *m_downloads = nullptr;
     NeteaseLoginServer *m_login = nullptr;
     NeteaseOfflineStore m_offline;
+    QString m_qrMode = QStringLiteral("eapi");
     bool m_started = false;
     bool m_shuttingDown = false;
 };

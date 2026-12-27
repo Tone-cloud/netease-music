@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QString>
+#include <QVector>
 #include <functional>
 
 class QNetworkReply;
@@ -42,18 +43,32 @@ public:
     QNetworkAccessManager *nam() const { return m_nam; }
 
     QString csrfToken() const;
+    QString deviceId() const;
 
-    // 启动时调用：从磁盘加载 cookies、补 __csrf/NMTID/os，再访问首页拿其它 cookie
+    // 启动时调用：从磁盘加载 cookies、补 __csrf/NMTID/os/设备指纹，再访问首页拿其它 cookie
     void initializeCookies(std::function<void()> onFinished = nullptr);
+
+    // 设备指纹（deviceId/os/osver/appver/channel/WNMCID/_ntes_nnid/WEVNSM）
+    void ensureDeviceIdentity();
+
+    // 匿名设备注册：POST /weapi/register/anonimous 换取 MUSIC_A（登录类接口的风控凭证）。
+    // 已有 MUSIC_A 时直接回调 true；并发调用会合并为一次请求。
+    void ensureAnonymousToken(std::function<void(bool)> cb);
 
     // 导入 MUSIC_U 登录：写 cookie → 访问首页刷新 → 保存 cookies.json
     void importMusicU(const QString &musicU, std::function<void(bool, const QString &)> cb);
 
-    // 退出登录：清除本地 cookies（保留机器生成的 __csrf/NMTID/os）
+    // 退出登录：清除登录 cookie，保留设备指纹 / __csrf / MUSIC_A
     void clearAuthCookies();
 
     void weapiPost(const QString &path, const QJsonObject &body, JsonCallback cb);
     void simpleGet(const QString &path, JsonCallback cb);
+    // 桌面客户端 UA 的明文 GET（/api/... 旧接口，如扫码 unikey / check）
+    void desktopGet(const QString &path, JsonCallback cb);
+
+    // eapi：POST https://interface.music.163.com/eapi<endpoint>，AES-128-ECB 加密
+    void eapiPost(const QString &endpoint, const QString &innerPath, const QJsonObject &data,
+                  JsonCallback cb);
 
     // 下载直链（音频/歌词等）——返回 reply；调用者负责 finished 处理
     QNetworkReply *getRaw(const QString &url, int timeoutMs = 30000);
@@ -65,9 +80,17 @@ private:
     void track(QNetworkReply *reply);
     void untrack(QNetworkReply *reply);
     void applyCommonHeaders(class QNetworkRequest &req, bool weapi);
+    void syncEapiToMain();
+    void prepareEapiJar();
+    void startAnonymousAttempt();
 
     QNetworkAccessManager *m_nam = nullptr;
     NeteaseCookieJar *m_jar = nullptr;
+    QNetworkAccessManager *m_eapiNam = nullptr;
+    NeteaseCookieJar *m_eapiJar = nullptr;
+    bool m_anonInFlight = false;
+    int m_anonAttempts = 0;
+    QVector<std::function<void(bool)>> m_anonWaiters;
     QSet<QNetworkReply *> m_replies;
 };
 

@@ -137,13 +137,13 @@ Rectangle {
             // ── 未登录 ──
             Column {
                 width: parent.width
-                spacing: Theme.spacingMedium
+                spacing: Theme.spacingSmall
                 visible: !userPage.isLoggedIn
 
                 Rectangle {
-                    width: Theme.px(48)
-                    height: Theme.px(48)
-                    radius: Theme.px(24)
+                    width: 40
+                    height: 40
+                    radius: 20
                     color: Theme.bgTertiary
                     anchors.horizontalCenter: parent.horizontalCenter
 
@@ -166,50 +166,36 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
 
+                // 主入口：插件内扫码 / 短信登录
                 Rectangle {
                     width: parent.width
-                    height: Theme.px(66)
-                    color: Theme.bgCard
-                    radius: Theme.radiusLarge
-                    border.color: Theme.borderLight
-                    border.width: 0.5
+                    height: 30
+                    radius: 15
+                    color: loginMouse.pressed ? Theme.primaryDark : Theme.primary
 
-                    Column {
-                        anchors.fill: parent
-                        anchors.margins: Theme.px(8)
-                        spacing: Theme.px(4)
-
-                        Text {
-                            text: "电脑浏览器访问以下地址登录："
-                            color: Theme.textSecondary
-                            font.pixelSize: Theme.fontTiny
-                            font.family: Theme.fontFamily
-                        }
-
-                        Rectangle {
-                            width: parent.width
-                            height: Theme.px(18)
-                            color: Theme.bgInput
-                            radius: Theme.radiusSmall
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.left: parent.left
-                                anchors.leftMargin: Theme.px(6)
-                                text: "http://词典笔IP:8667/verify.html"
-                                color: Theme.primary
-                                font.pixelSize: Theme.fontTiny
-                                font.family: Theme.fontFamily
-                            }
-                        }
-
-                        Text {
-                            text: "只需复制粘贴 MUSIC_U，无需手机验证"
-                            color: Theme.textTertiary
-                            font.pixelSize: Theme.fontTiny
-                            font.family: Theme.fontFamily
-                        }
+                    Text {
+                        anchors.centerIn: parent
+                        text: "扫码 / 短信登录"
+                        color: "white"
+                        font.pixelSize: Theme.fontBody
+                        font.bold: true
+                        font.family: Theme.fontFamily
                     }
+                    MouseArea {
+                        id: loginMouse
+                        anchors.fill: parent
+                        onClicked: userPage.openLogin()
+                    }
+                }
+
+                Text {
+                    width: parent.width
+                    text: "扫码：手机网易云音乐 App 扫一扫；短信：验证码登录。也可电脑浏览器访问 http://词典笔IP:8667/verify.html 粘贴 MUSIC_U"
+                    color: Theme.textTertiary
+                    font.pixelSize: Theme.fontTiny
+                    font.family: Theme.fontFamily
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.15
                 }
             }
 

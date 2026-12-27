@@ -53,6 +53,21 @@ int main() {
                             "b42c2e93ddf05b0592512d87f5960467e2f086c018849d76014d323500e30f13"
                             "ef4cafbb0cf5a66731a3f1776c75ca35d0062dac70a3e33245afabcf47938487"));
 
+    // eapi（AES-128-ECB）与匿名设备注册用户名
+    expectEq("md5(abc)", md5Hex(QByteArrayLiteral("abc")),
+             QStringLiteral("900150983cd24fb0d6963f7d28e17f72"));
+    expectEq("eapi aes-ecb(hello)",
+             aesEcbEncryptHex(QByteArrayLiteral("hello"), QByteArrayLiteral("e82ckenh8dichen8")),
+             QStringLiteral("3329CABA8FB561FF0086A5823D14F529"));
+    expectEq("eapi aes-ecb(abc)",
+             aesEcbEncryptHex(QByteArrayLiteral("abc"), QByteArrayLiteral("e82ckenh8dichen8")),
+             QStringLiteral("527F86669B8067F97D699B71FEF4A51B"));
+    expectEq("anonymousUsername",
+             anonymousUsername(QStringLiteral(
+                 "dab97472bbd76028e2e8a00cc958a889bb9c88647f2585dbd70b")),
+             QStringLiteral("ZGFiOTc0NzJiYmQ3NjAyOGUyZThhMDBjYzk1OGE4ODliYjljODg2NDdmMjU4NWRi"
+                            "ZDcwYiB5cjQzcXNNNTIyMmx4Qjl5WVRtamxBPT0="));
+
     const QString r16 = randomAlnum(16);
     const QString h32 = randomHex(32);
     expectEq("randomAlnum(16) length", QString::number(r16.size()), QStringLiteral("16"));

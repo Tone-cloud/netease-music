@@ -2,29 +2,18 @@ pragma Singleton
 import QtQuick 2.12
 
 Item {
-    // ── 双屏适配（参考 BiliPocket v2.0.0）──
-    // 设计基准 320×170（2 代 YDP02X）；3 代 YDP03X 为 800×254。
-    // main.qml 按根容器实际宽高同步 screenW / screenH / s（按高度缩放）。
+    // ── 固定 320×170（2 代词典笔 YDP02X），不做双屏缩放 ──
     readonly property real designW: 320
     readonly property real designH: 170
-    property real screenW: designW
-    property real screenH: designH
-    property real s: 1.0
+    readonly property real screenW: designW
+    readonly property real screenH: designH
+    readonly property real screenWidth: designW
+    readonly property real screenHeight: designH
 
-    // 兼容旧属性名
-    readonly property real screenWidth: screenW
-    readonly property real screenHeight: screenH
-
-    readonly property real aspect: screenH > 0 ? screenW / screenH : designW / designH
-    readonly property bool wide: aspect > (designW / designH) * 1.25
-    // 宽屏横条按高度放大后纵向更紧凑，sv 稍收一档
-    readonly property real sv: wide ? s * 0.9 : s
-    readonly property real contentW: Math.round((designW - 16) * s)
-    readonly property real readableW: wide ? Math.min(screenW - px(24), 680) : Math.max(0, screenW - px(16))
-
-    function px(v) { return Math.round(v * s) }
-    function py(v) { return Math.round(v * sv) }
-    function sp(v) { return Math.max(1, Math.round(v * s)) }
+    // 保留这些函数是为了调用点统一；固定 1:1，不改尺寸
+    function px(v) { return Math.round(v) }
+    function py(v) { return Math.round(v) }
+    function sp(v) { return Math.max(1, Math.round(v)) }
 
     // ── 主题色（网易云红 + BiliPocket 风格深色中性底）──
     readonly property color primary: "#D93A3A"
@@ -65,27 +54,27 @@ Item {
     readonly property color success: "#66BB6A"
     readonly property color warning: "#FFA726"
 
-    // ── 字体尺寸（保留原 1.5 倍率，再乘屏幕缩放 s；320×170 下与原版逐像素一致）──
+    // ── 字体尺寸（沿用原 1.5 倍率，320×170 下与原版逐像素一致）──
     readonly property real fontScale: 1.5
     function scaledFont(size) {
-        return Math.round(size * fontScale * s)
+        return Math.round(size * fontScale)
     }
-    readonly property int fontTiny: Math.round(7 * fontScale * s)
-    readonly property int fontSmall: Math.round(8 * fontScale * s)
-    readonly property int fontBody: Math.round(9 * fontScale * s)
-    readonly property int fontNormal: Math.round(10 * fontScale * s)
-    readonly property int fontMedium: Math.round(11 * fontScale * s)
-    readonly property int fontLarge: Math.round(13 * fontScale * s)
-    readonly property int fontTitle: Math.round(14 * fontScale * s)
-    readonly property int fontHuge: Math.round(18 * fontScale * s)
+    readonly property int fontTiny: Math.round(7 * fontScale)
+    readonly property int fontSmall: Math.round(8 * fontScale)
+    readonly property int fontBody: Math.round(9 * fontScale)
+    readonly property int fontNormal: Math.round(10 * fontScale)
+    readonly property int fontMedium: Math.round(11 * fontScale)
+    readonly property int fontLarge: Math.round(13 * fontScale)
+    readonly property int fontTitle: Math.round(14 * fontScale)
+    readonly property int fontHuge: Math.round(18 * fontScale)
 
     // ── 间距 ──
-    readonly property int spacingTiny: px(2)
-    readonly property int spacingSmall: px(4)
-    readonly property int spacingNormal: px(6)
-    readonly property int spacingMedium: px(8)
-    readonly property int spacingLarge: px(12)
-    readonly property int spacingXL: px(16)
+    readonly property int spacingTiny: 2
+    readonly property int spacingSmall: 4
+    readonly property int spacingNormal: 6
+    readonly property int spacingMedium: 8
+    readonly property int spacingLarge: 12
+    readonly property int spacingXL: 16
 
     // 兼容旧属性名
     readonly property int spacingXS: spacingTiny
@@ -94,11 +83,11 @@ Item {
     readonly property int spacingL: spacingMedium
 
     // ── 圆角体系 ──
-    readonly property int radiusTiny: px(2)
-    readonly property int radiusSmall: px(4)
-    readonly property int radiusMedium: px(6)
-    readonly property int radiusLarge: px(10)
-    readonly property int radiusXL: px(14)
+    readonly property int radiusTiny: 2
+    readonly property int radiusSmall: 4
+    readonly property int radiusMedium: 6
+    readonly property int radiusLarge: 10
+    readonly property int radiusXL: 14
     readonly property int radiusRound: 999
 
     // 兼容旧属性名
@@ -107,20 +96,18 @@ Item {
     readonly property int radiusL: radiusLarge
 
     // ── 列表/卡片布局 ──
-    readonly property int cardWidth: px(105)
-    readonly property int horizontalSkeletonCount: wide ? 5 : 3
-    readonly property int listCacheBuffer: wide ? 960 : 640
-    readonly property int listDisplayMargin: wide ? 240 : 160
-    readonly property int pageShift: px(12)
+    readonly property int cardWidth: 105
+    readonly property int listCacheBuffer: 640
+    readonly property int listDisplayMargin: 160
 
     // ── 触摸最小点击区域 ──
-    readonly property int touchMinSize: px(28)
-    readonly property int buttonHeight: py(26)
-    readonly property int buttonHeightLarge: py(30)
+    readonly property int touchMinSize: 28
+    readonly property int buttonHeight: 26
+    readonly property int buttonHeightLarge: 30
 
     // ── 标题栏/底部栏 ──
-    readonly property int titleBarHeight: py(28)
-    readonly property int tabBarHeight: py(28)
+    readonly property int titleBarHeight: 28
+    readonly property int tabBarHeight: 28
 
     // ── 动画时长 ──
     readonly property int animFast: 120
@@ -128,7 +115,7 @@ Item {
     readonly property int animSlow: 350
     readonly property int animPage: 300
 
-    // ── 字体族：不再内置 15MB 字体文件，使用宿主字体（与 BiliPocket v2.0.0 一致）──
+    // ── 字体族：不内置字体文件，使用宿主字体 ──
     readonly property string fontFamily: typeof qmlGlobal !== "undefined" && qmlGlobal.fontFamily
                                          ? qmlGlobal.fontFamily
                                          : "sans-serif"

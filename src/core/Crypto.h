@@ -9,6 +9,12 @@ namespace netease {
 QString aesEncryptCbc(const QString &text, const QString &key);
 QString rsaEncryptWeapi(const QString &text);
 
+// eapi（AES-128-ECB，大写十六进制，PKCS7）与匿名设备注册用户名
+QByteArray aesEcbEncrypt(const QByteArray &data, const QByteArray &key);
+QString aesEcbEncryptHex(const QByteArray &data, const QByteArray &key);
+QString md5Hex(const QByteArray &data);
+QString anonymousUsername(const QString &deviceId);
+
 QString randomAlnum(int n);
 QString randomHex(int n);
 

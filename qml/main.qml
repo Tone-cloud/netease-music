@@ -5,23 +5,11 @@ import "components"
 
 Rectangle {
     id: root
-    // 双屏适配（参考 BiliPocket v2.0.0）：按根容器实际宽高同步 Theme.screenW/H/s
-    width: parent && parent.width > 0 ? parent.width : Theme.designW
-    height: parent && parent.height > 0 ? parent.height : Theme.designH
+    // 仅适配 320×170（2 代词典笔）；不做双屏缩放
+    width: Theme.screenWidth
+    height: Theme.screenHeight
     color: Theme.bgPrimary
     clip: true
-
-    property bool _metricsReady: false
-    function syncThemeMetrics() {
-        var w = width > 0 ? width : Theme.designW
-        var h = height > 0 ? height : Theme.designH
-        if (Theme.screenW !== w) Theme.screenW = w
-        if (Theme.screenH !== h) Theme.screenH = h
-        var nextScale = Math.max(0.5, h / Theme.designH)
-        if (Math.abs(Theme.s - nextScale) > 0.0001) Theme.s = nextScale
-    }
-    onWidthChanged: if (_metricsReady) syncThemeMetrics()
-    onHeightChanged: if (_metricsReady) syncThemeMetrics()
 
     signal backButtonClicked()
 
@@ -334,6 +322,24 @@ Rectangle {
                         root.showToast("正在播放: " + file.name)
                     }
                     onLoaded: function(item) { /* 页面自动刷新 */ }
+                }
+            }
+        }
+
+        // ── 登录页（扫码 / 短信）──
+        Loader {
+            id: loginLoader
+            active: currentPage === "login"
+            visible: currentPage === "login"
+            anchors.fill: parent
+            sourceComponent: Component {
+                Pages.LoginPage {
+                    onBackClicked: root.goBack()
+                    onLoggedIn: {
+                        root.showToast("登录成功")
+                        root.checkLogin()
+                        root.goBack()
+                    }
                 }
             }
         }
@@ -714,9 +720,5 @@ Rectangle {
         onDismissed: root.clearError()
     }
 
-    Component.onCompleted: {
-        _metricsReady = true
-        syncThemeMetrics()
-        startBackend()
-    }
+    Component.onCompleted: startBackend()
 }

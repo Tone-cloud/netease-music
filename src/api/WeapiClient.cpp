@@ -93,14 +93,140 @@ NeteaseWeapi::NeteaseWeapi(QObject *parent) : QObject(parent) {
     m_jar = new NeteaseCookieJar(this);
     m_nam = new QNetworkAccessManager(this);
     m_nam->setCookieJar(m_jar); // takes ownership of jar (already parented here)
+
+    // eapi 用独立 NAM/CookieJar：android 设备指纹与主 jar 的 os=pc 互不污染
+    m_eapiJar = new NeteaseCookieJar(this);
+    m_eapiNam = new QNetworkAccessManager(this);
+    m_eapiNam->setCookieJar(m_eapiJar);
 }
 
 NeteaseWeapi::~NeteaseWeapi() { cancelAll(); }
+
+QString NeteaseWeapi::deviceId() const { return m_jar->value(QStringLiteral("deviceId")); }
 
 QString NeteaseWeapi::csrfToken() const {
     const QString a = m_jar->value(QStringLiteral("__csrf"));
     if (!a.isEmpty()) return a;
     return m_jar->value(QStringLiteral("_csrf"));
+}
+
+void NeteaseWeapi::ensureDeviceIdentity() {
+    if (m_jar->value(QStringLiteral("deviceId")).isEmpty())
+        m_jar->setSimpleCookie(QStringLiteral("deviceId"), netease::randomHex(52));
+    if (m_jar->value(QStringLiteral("os")).isEmpty())
+        m_jar->setSimpleCookie(QStringLiteral("os"), QStringLiteral("pc"));
+    if (m_jar->value(QStringLiteral("osver")).isEmpty())
+        m_jar->setSimpleCookie(QStringLiteral("osver"), QStringLiteral("10"));
+    if (m_jar->value(QStringLiteral("appver")).isEmpty())
+        m_jar->setSimpleCookie(QStringLiteral("appver"), QStringLiteral("2.10.2.200154"));
+    if (m_jar->value(QStringLiteral("channel")).isEmpty())
+        m_jar->setSimpleCookie(QStringLiteral("channel"), QStringLiteral("netease"));
+    if (m_jar->value(QStringLiteral("WNMCID")).isEmpty())
+        m_jar->setSimpleCookie(QStringLiteral("WNMCID"), netease::randomAlnum(20));
+    if (m_jar->value(QStringLiteral("_ntes_nnid")).isEmpty()) {
+        m_jar->setSimpleCookie(
+            QStringLiteral("_ntes_nnid"),
+            netease::randomHex(32) + QLatin1Char(',')
+                + QString::number(QDateTime::currentMSecsSinceEpoch()));
+    }
+    if (m_jar->value(QStringLiteral("WEVNSM")).isEmpty())
+        m_jar->setSimpleCookie(QStringLiteral("WEVNSM"), QStringLiteral("1.0.0"));
+}
+
+void NeteaseWeapi::ensureAnonymousToken(std::function<void(bool)> cb) {
+    if (!m_jar->value(QStringLiteral("MUSIC_A")).isEmpty()) {
+        if (cb) cb(true);
+        return;
+    }
+    if (cb) m_anonWaiters.append(cb);
+    if (m_anonInFlight) return; // 已有请求在途，合并等待
+    m_anonInFlight = true;
+    m_anonAttempts = 0;
+    startAnonymousAttempt();
+}
+
+void NeteaseWeapi::startAnonymousAttempt() {
+    // 每次尝试都用新的 deviceId：随机 deviceId 约有概率被网易云拒绝（code 400），重试一次通常就好
+    ensureDeviceIdentity();
+    if (m_anonAttempts > 0) {
+        m_jar->setSimpleCookie(QStringLiteral("deviceId"), netease::randomHex(52));
+        m_jar->removeCookie(QStringLiteral("MUSIC_A"));
+    }
+    ++m_anonAttempts;
+    QJsonObject body;
+    body.insert(QStringLiteral("username"), netease::anonymousUsername(deviceId()));
+    weapiPost(QStringLiteral("/weapi/register/anonimous"), body,
+              [this](const QJsonObject &data, const QString &err) {
+        bool ok = err.isEmpty();
+        QString msg = err;
+        if (ok) {
+            if (m_jar->value(QStringLiteral("MUSIC_A")).isEmpty()) {
+                const QString token = data.value(QStringLiteral("token")).toString();
+                if (!token.isEmpty()) m_jar->setSimpleCookie(QStringLiteral("MUSIC_A"), token);
+            }
+            if (m_jar->value(QStringLiteral("MUSIC_A")).isEmpty()) {
+                ok = false;
+                msg = QStringLiteral("匿名注册未返回 MUSIC_A (code=%1 %2)")
+                          .arg(data.value(QStringLiteral("code")).toInt())
+                          .arg(data.value(QStringLiteral("message")).toString());
+            }
+        }
+        if (ok) {
+            m_anonInFlight = false;
+            m_jar->saveToFile(netease::cookiesFile());
+            qInfo() << "[identity] anonymous device token (MUSIC_A) acquired on attempt" << m_anonAttempts;
+            auto waiters = m_anonWaiters;
+            m_anonWaiters.clear();
+            for (auto &w : waiters) { if (w) w(true); }
+            return;
+        }
+        if (m_anonAttempts < 3) {
+            qWarning() << "[identity] register anonymous failed (attempt" << m_anonAttempts
+                       << "):" << msg << "- retrying with new deviceId";
+            startAnonymousAttempt();
+            return;
+        }
+        m_anonInFlight = false;
+        qWarning() << "[identity] register anonymous failed after" << m_anonAttempts
+                   << "attempts:" << msg;
+        auto waiters = m_anonWaiters;
+        m_anonWaiters.clear();
+        for (auto &w : waiters) { if (w) w(false); }
+    });
+}
+
+void NeteaseWeapi::prepareEapiJar() {
+    // 从主 jar 带过去登录态与设备标识
+    const QStringList keys = {QStringLiteral("deviceId"),   QStringLiteral("__csrf"),
+                              QStringLiteral("NMTID"),      QStringLiteral("MUSIC_A"),
+                              QStringLiteral("WNMCID"),     QStringLiteral("_ntes_nnid"),
+                              QStringLiteral("WEVNSM")};
+    for (const QString &k : keys) {
+        const QString v = m_jar->value(k);
+        if (!v.isEmpty()) m_eapiJar->setSimpleCookie(k, v);
+    }
+    m_eapiJar->setSimpleCookie(QStringLiteral("os"), QStringLiteral("android"));
+    m_eapiJar->setSimpleCookie(QStringLiteral("osver"), QStringLiteral("13"));
+    m_eapiJar->setSimpleCookie(QStringLiteral("appver"), QStringLiteral("8.7.01"));
+    m_eapiJar->setSimpleCookie(QStringLiteral("channel"), QStringLiteral("netease"));
+}
+
+void NeteaseWeapi::syncEapiToMain() {
+    // 只回写登录态相关 cookie，不把 android 指纹覆盖到主 jar
+    const QStringList keys = {QStringLiteral("MUSIC_U"), QStringLiteral("__csrf"),
+                              QStringLiteral("NMTID"),   QStringLiteral("MUSIC_A"),
+                              QStringLiteral("deviceId"), QStringLiteral("WNMCID"),
+                              QStringLiteral("_ntes_nnid"), QStringLiteral("WEVNSM")};
+    bool changed = false;
+    for (const QString &k : keys) {
+        if (!m_eapiJar->hasCookie(k)) continue;
+        const QString v = m_eapiJar->value(k);
+        if (m_jar->value(k) != v) {
+            m_jar->setSimpleCookie(k, v);
+            changed = true;
+        }
+    }
+    if (changed) m_jar->saveToFile(netease::cookiesFile());
 }
 
 void NeteaseWeapi::applyCommonHeaders(QNetworkRequest &req, bool weapi) {
@@ -142,6 +268,7 @@ void NeteaseWeapi::initializeCookies(std::function<void()> onFinished) {
         m_jar->setSimpleCookie(QStringLiteral("NMTID"), netease::randomAlnum(22));
     if (!m_jar->hasCookie(QStringLiteral("os")))
         m_jar->setSimpleCookie(QStringLiteral("os"), QStringLiteral("pc"));
+    ensureDeviceIdentity();
 
     QNetworkRequest req(QUrl(QStringLiteral("https://music.163.com/")));
     req.setRawHeader("User-Agent",
@@ -172,6 +299,7 @@ void NeteaseWeapi::importMusicU(const QString &musicU, std::function<void(bool, 
     if (!m_jar->hasCookie(QStringLiteral("NMTID")))
         m_jar->setSimpleCookie(QStringLiteral("NMTID"), netease::randomAlnum(22));
     m_jar->setSimpleCookie(QStringLiteral("os"), QStringLiteral("pc"));
+    ensureDeviceIdentity();
 
     // 访问首页，让服务器补 __csrf / NMTID 等并验证登录态
     QNetworkRequest req(QUrl(QStringLiteral("https://music.163.com/")));
@@ -193,14 +321,20 @@ void NeteaseWeapi::importMusicU(const QString &musicU, std::function<void(bool, 
 }
 
 void NeteaseWeapi::clearAuthCookies() {
-    const QString csrf = m_jar->value(QStringLiteral("__csrf"));
-    const QString nmtid = m_jar->value(QStringLiteral("NMTID"));
+    // 登出只清用户登录态；设备指纹与匿名令牌 MUSIC_A 要保留（否则下一次登录会被风控）
+    const QStringList keep = {QStringLiteral("__csrf"),  QStringLiteral("NMTID"),
+                              QStringLiteral("os"),      QStringLiteral("osver"),
+                              QStringLiteral("appver"),  QStringLiteral("channel"),
+                              QStringLiteral("deviceId"), QStringLiteral("WNMCID"),
+                              QStringLiteral("_ntes_nnid"), QStringLiteral("WEVNSM"),
+                              QStringLiteral("MUSIC_A")};
+    QMap<QString, QString> saved;
+    for (const QString &k : keep) saved.insert(k, m_jar->value(k));
     m_jar->clearAll();
-    m_jar->setSimpleCookie(QStringLiteral("__csrf"),
-                           csrf.isEmpty() ? netease::randomHex(32) : csrf);
-    m_jar->setSimpleCookie(QStringLiteral("NMTID"),
-                           nmtid.isEmpty() ? netease::randomAlnum(22) : nmtid);
-    m_jar->setSimpleCookie(QStringLiteral("os"), QStringLiteral("pc"));
+    for (auto it = saved.constBegin(); it != saved.constEnd(); ++it) {
+        if (!it.value().isEmpty()) m_jar->setSimpleCookie(it.key(), it.value());
+    }
+    ensureDeviceIdentity();
     m_jar->saveToFile(netease::cookiesFile());
 }
 
@@ -271,6 +405,110 @@ void NeteaseWeapi::simpleGet(const QString &path, JsonCallback cb) {
         const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
         if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
             qWarning() << "[simpleGet]" << path << "json parse error:" << pe.errorString();
+            if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
+            return;
+        }
+        if (cb) cb(doc.object(), QString());
+    });
+}
+
+void NeteaseWeapi::desktopGet(const QString &path, JsonCallback cb) {
+    QNetworkRequest req(QUrl(QStringLiteral("https://music.163.com") + path));
+    req.setRawHeader(
+        "User-Agent",
+        "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/2.10.2.200154");
+    req.setRawHeader("Referer", "https://music.163.com/");
+    req.setRawHeader("Origin", "https://music.163.com");
+    req.setRawHeader("Accept", "application/json, text/plain, */*");
+    req.setRawHeader("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+    req.setTransferTimeout(30000);
+
+    QNetworkReply *reply = m_nam->get(req);
+    track(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, path, cb]() {
+        untrack(reply);
+        const QByteArray data = reply->readAll();
+        const QNetworkReply::NetworkError err = reply->error();
+        const QString errStr = reply->errorString();
+        reply->deleteLater();
+        if (err != QNetworkReply::NoError) {
+            qWarning() << "[desktopGet]" << path << "network error:" << errStr;
+            if (cb) cb(QJsonObject(), errStr);
+            return;
+        }
+        QJsonParseError pe{};
+        const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
+        if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+            qWarning() << "[desktopGet]" << path << "json parse error:" << pe.errorString();
+            if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
+            return;
+        }
+        if (cb) cb(doc.object(), QString());
+    });
+}
+
+void NeteaseWeapi::eapiPost(const QString &endpoint, const QString &innerPath,
+                            const QJsonObject &data, JsonCallback cb) {
+    prepareEapiJar();
+
+    QJsonObject header;
+    header.insert(QStringLiteral("os"), QStringLiteral("android"));
+    header.insert(QStringLiteral("appver"), QStringLiteral("8.7.01"));
+    header.insert(QStringLiteral("versioncode"), QStringLiteral("140"));
+    header.insert(QStringLiteral("deviceId"), deviceId());
+    header.insert(QStringLiteral("buildver"),
+                  QString::number(QDateTime::currentSecsSinceEpoch()));
+    header.insert(QStringLiteral("resolution"), QStringLiteral("1920x1080"));
+    header.insert(QStringLiteral("__csrf"), csrfToken());
+    header.insert(QStringLiteral("osver"), QStringLiteral("13"));
+    header.insert(QStringLiteral("channel"), QStringLiteral("netease"));
+    header.insert(QStringLiteral("requestId"),
+                  QString::number(QDateTime::currentMSecsSinceEpoch()) + QStringLiteral("_0001"));
+
+    QJsonObject payload = data;
+    payload.insert(QStringLiteral("header"), header);
+    const QByteArray text = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+
+    const QString digest = netease::md5Hex(QByteArrayLiteral("nobody") + innerPath.toUtf8()
+                                           + QByteArrayLiteral("use") + text
+                                           + QByteArrayLiteral("md5forencrypt"));
+    const QByteArray plain = innerPath.toUtf8() + QByteArrayLiteral("-36cd479b6b5-") + text
+                             + QByteArrayLiteral("-36cd479b6b5-") + digest.toUtf8();
+    const QString params = netease::aesEcbEncryptHex(plain, QByteArrayLiteral("e82ckenh8dichen8"));
+    QByteArray form = QByteArrayLiteral("params=") + QUrl::toPercentEncoding(params);
+
+    QNetworkRequest req(QUrl(QStringLiteral("https://interface.music.163.com/eapi") + endpoint));
+    req.setHeader(QNetworkRequest::ContentTypeHeader,
+                  QStringLiteral("application/x-www-form-urlencoded"));
+    req.setRawHeader(
+        "User-Agent",
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0 Mobile Safari/537.36");
+    req.setRawHeader("Referer", "https://music.163.com");
+    req.setRawHeader("Accept", "application/json, text/plain, */*");
+    req.setTransferTimeout(30000);
+
+    QNetworkReply *reply = m_eapiNam->post(req, form);
+    track(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, endpoint, cb]() {
+        untrack(reply);
+        const QByteArray data = reply->readAll();
+        const QNetworkReply::NetworkError err = reply->error();
+        const QString errStr = reply->errorString();
+        reply->deleteLater();
+        syncEapiToMain();
+
+        if (err != QNetworkReply::NoError) {
+            qWarning() << "[eapi]" << endpoint << "network error:" << errStr;
+            if (cb) cb(QJsonObject(), errStr);
+            return;
+        }
+        QJsonParseError pe{};
+        const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
+        if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+            qWarning() << "[eapi]" << endpoint << "parse error:" << pe.errorString()
+                       << data.left(200);
             if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
             return;
         }

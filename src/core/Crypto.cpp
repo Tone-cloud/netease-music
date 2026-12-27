@@ -1,6 +1,7 @@
 #include "core/Crypto.h"
 
 #include <QByteArray>
+#include <QCryptographicHash>
 #include <QRandomGenerator>
 #include <QtGlobal>
 #include <algorithm>
@@ -350,6 +351,47 @@ void weapiEncrypt(const QString &json, QString *params, QString *encSecKey,
         *params = aesEncryptCbc(aesEncryptCbc(json, QString::fromLatin1(kPresetKey)), secKey);
     }
     if (encSecKey) *encSecKey = rsaEncryptWeapi(secKey);
+}
+
+QByteArray aesEcbEncrypt(const QByteArray &data, const QByteArray &key) {
+    if (key.size() != 16) return QByteArray();
+
+    QByteArray in = data;
+    const int pad = 16 - (in.size() % 16);
+    in.append(static_cast<char>(pad), pad);
+
+    uint8_t rk[176];
+    aesKeyExpansion(reinterpret_cast<const uint8_t *>(key.constData()), rk);
+
+    QByteArray out;
+    out.resize(in.size());
+    for (int off = 0; off < in.size(); off += 16) {
+        uint8_t enc[16];
+        aesEncryptBlock(reinterpret_cast<const uint8_t *>(in.constData()) + off, rk, enc);
+        std::memcpy(out.data() + off, enc, 16);
+    }
+    return out;
+}
+
+QString aesEcbEncryptHex(const QByteArray &data, const QByteArray &key) {
+    return QString::fromLatin1(aesEcbEncrypt(data, key).toHex().toUpper());
+}
+
+QString md5Hex(const QByteArray &data) {
+    return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Md5).toHex());
+}
+
+QString anonymousUsername(const QString &deviceId) {
+    static const char xorKey[] = "3go8&$8*3*3h0k(2)2";
+    const QByteArray raw = deviceId.toUtf8();
+    QByteArray xored;
+    xored.resize(raw.size());
+    for (int i = 0; i < raw.size(); ++i)
+        xored[i] = static_cast<char>(raw.at(i) ^ xorKey[i % 18]);
+
+    const QByteArray digest = QCryptographicHash::hash(xored, QCryptographicHash::Md5);
+    const QByteArray combined = raw + ' ' + digest.toBase64();
+    return QString::fromLatin1(combined.toBase64());
 }
 
 } // namespace netease

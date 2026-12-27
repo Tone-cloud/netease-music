@@ -3,12 +3,17 @@
 #include "app/LoginServer.h"
 #include "app/NeteaseDownloads.h"
 #include "core/AppPaths.h"
+#include "core/QrCode.h"
 
+#include <QDateTime>
 #include <QDebug>
+#include <QDir>
 #include <QJSEngine>
 #include <QJsonArray>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTimer>
+#include <QUrl>
 
 namespace {
 
@@ -517,4 +522,257 @@ void NeteaseApi::addSearchHistory(const QString &keyword, const QJSValue &onSucc
 
 void NeteaseApi::clearSearchHistory(const QJSValue &onSuccess) {
     deliver(onSuccess, netease::local::searchHistoryClear());
+}
+
+// ───────────────────────── 扫码 / 短信登录 ─────────────────────────
+
+void NeteaseApi::absorbLoginCookies(const QString &cookieHeader) {
+    if (cookieHeader.trimmed().isEmpty()) return;
+    const QStringList parts = cookieHeader.split(QLatin1Char(';'));
+    for (const QString &raw : parts) {
+        const QString part = raw.trimmed();
+        const int eq = part.indexOf(QLatin1Char('='));
+        if (eq <= 0) continue;
+        const QString key = part.left(eq).trimmed();
+        const QString value = part.mid(eq + 1).trimmed();
+        const QString lower = key.toLower();
+        if (lower == QLatin1String("path") || lower == QLatin1String("domain")
+            || lower == QLatin1String("expires") || lower == QLatin1String("max-age")
+            || lower == QLatin1String("httponly") || lower == QLatin1String("secure")
+            || lower == QLatin1String("samesite") || value.isEmpty())
+            continue;
+        m_weapi->jar()->setSimpleCookie(key, value);
+    }
+}
+
+void NeteaseApi::saveCookies() {
+    m_weapi->jar()->saveToFile(netease::cookiesFile());
+}
+
+void NeteaseApi::deliverQr(const QString &unikey, const QJSValue &onSuccess,
+                           const QJSValue &onError, const QString &mode) {
+    const QString qrUrl = QStringLiteral("https://music.163.com/login?codekey=") + unikey;
+    const QString qrPath = QStringLiteral("/tmp/netease-login-qr-%1.bmp").arg(unikey);
+    // 111px（37 模块 × 3），在 320×170 上按原始像素显示最清晰
+    const QString written = netease::writeQrBmp(qrUrl, qrPath, 3, 2);
+    if (written.isEmpty()) {
+        qWarning() << "[login] cannot render QR bitmap to" << qrPath;
+        deliverFailure(onSuccess, onError, QStringLiteral("二维码生成失败"));
+        return;
+    }
+    QJsonObject o;
+    o.insert(QStringLiteral("code"), 200);
+    o.insert(QStringLiteral("unikey"), unikey);
+    o.insert(QStringLiteral("qrUrl"), qrUrl);
+    o.insert(QStringLiteral("qrImage"), QStringLiteral("file://") + written);
+    o.insert(QStringLiteral("qrPath"), written);
+    o.insert(QStringLiteral("mode"), mode);
+    deliver(onSuccess, o);
+}
+
+void NeteaseApi::qrStartPlain(const QJSValue &onSuccess, const QJSValue &onError) {
+    QPointer<NeteaseApi> self(this);
+    const QString path = QStringLiteral("/api/login/qrcode/unikey?type=1&timestamp=%1")
+                             .arg(QDateTime::currentMSecsSinceEpoch());
+    m_weapi->desktopGet(path, [self, onSuccess, onError](const QJsonObject &resp,
+                                                       const QString &err) {
+        if (!self || self->m_shuttingDown) return;
+        const QString unikey = resp.value(QStringLiteral("unikey")).toString();
+        if (!err.isEmpty() || unikey.isEmpty()) {
+            QString msg = resp.value(QStringLiteral("message")).toString();
+            if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
+            if (msg.isEmpty()) msg = err;
+            if (msg.isEmpty()) msg = QStringLiteral("获取二维码失败");
+            qWarning() << "[login] plain qrcode unikey failed:" << msg;
+            self->deliverFailure(onSuccess, onError, msg);
+            return;
+        }
+        self->m_qrMode = QStringLiteral("plain");
+        self->deliverQr(unikey, onSuccess, onError, self->m_qrMode);
+    });
+}
+
+void NeteaseApi::qrLoginStart(const QJSValue &onSuccess, const QJSValue &onError) {
+    QPointer<NeteaseApi> self(this);
+    // 先做匿名设备注册拿 MUSIC_A：登录类接口缺它会触发风控（-462 / 环境异常）
+    m_weapi->ensureAnonymousToken([self, onSuccess, onError](bool ok) {
+        if (!self || self->m_shuttingDown) return;
+        if (!ok) qWarning() << "[login] anonymous token unavailable, trying QR anyway";
+        self->m_qrMode = QStringLiteral("eapi");
+        QJsonObject data;
+        data.insert(QStringLiteral("type"), 3);
+        self->m_weapi->eapiPost(
+            QStringLiteral("/login/qrcode/unikey"),
+            QStringLiteral("/api/login/qrcode/unikey"), data,
+            [self, onSuccess, onError](const QJsonObject &resp, const QString &err) {
+                if (!self || self->m_shuttingDown) return;
+                QString unikey = resp.value(QStringLiteral("unikey")).toString();
+                if (unikey.isEmpty())
+                    unikey = resp.value(QStringLiteral("data")).toObject()
+                                 .value(QStringLiteral("unikey")).toString();
+                if (!err.isEmpty() || unikey.isEmpty()) {
+                    QString msg = resp.value(QStringLiteral("message")).toString();
+                    if (msg.isEmpty()) msg = err;
+                    if (msg.isEmpty()) msg = QStringLiteral("eapi 获取二维码失败");
+                    qWarning() << "[login] eapi qrcode unikey failed:" << msg
+                               << "-> fallback plain /api";
+                    self->qrStartPlain(onSuccess, onError);
+                    return;
+                }
+                self->deliverQr(unikey, onSuccess, onError, self->m_qrMode);
+            });
+    });
+}
+
+void NeteaseApi::qrLoginCheck(const QString &unikey, const QJSValue &onSuccess,
+                              const QJSValue &onError) {
+    if (unikey.trimmed().isEmpty()) {
+        deliverFailure(onSuccess, onError, QStringLiteral("请先获取二维码"));
+        return;
+    }
+    QPointer<NeteaseApi> self(this);
+
+    auto handleResult = [self, onSuccess, onError](const QJsonObject &resp, const QString &err) {
+        if (!self || self->m_shuttingDown) return;
+        if (!err.isEmpty()) {
+            self->deliverFailure(onSuccess, onError, err);
+            return;
+        }
+        QJsonObject result = resp;
+        QJsonObject data = resp.value(QStringLiteral("data")).toObject();
+        int code = resp.value(QStringLiteral("code")).toInt(-1);
+        if (code < 0 && data.contains(QStringLiteral("code")))
+            code = data.value(QStringLiteral("code")).toInt(-1);
+        result.insert(QStringLiteral("code"), code);
+        QString msg = resp.value(QStringLiteral("message")).toString();
+        if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
+        if (msg.isEmpty()) msg = data.value(QStringLiteral("message")).toString();
+
+        if (code == 803) {
+            QString cookie = resp.value(QStringLiteral("cookie")).toString();
+            if (cookie.isEmpty()) cookie = data.value(QStringLiteral("cookie")).toString();
+            self->absorbLoginCookies(cookie);
+            self->saveCookies();
+            const bool loggedIn = !self->m_weapi->jar()->value(QStringLiteral("MUSIC_U")).isEmpty();
+            if (loggedIn) {
+                self->m_offline.setOffline(false);
+                msg = msg.isEmpty() ? QStringLiteral("登录成功") : msg;
+            } else if (msg.isEmpty() || msg == QLatin1String("授权登录成功")) {
+                msg = QStringLiteral("登录信息不完整，请刷新二维码重试");
+            }
+            result.insert(QStringLiteral("loggedIn"), loggedIn);
+            result.insert(QStringLiteral("message"), msg);
+            result.insert(QStringLiteral("msg"), msg);
+            qInfo() << "[login] QR check 803, loggedIn:" << loggedIn;
+        } else {
+            result.insert(QStringLiteral("message"), msg);
+            result.insert(QStringLiteral("msg"), msg);
+        }
+        self->deliver(onSuccess, result);
+    };
+
+    if (m_qrMode == QLatin1String("plain")) {
+        const QString path = QStringLiteral("/api/login/qrcode/client/login?key=%1&type=1&timestamp=%2")
+                                 .arg(QString::fromUtf8(QUrl::toPercentEncoding(unikey)))
+                                 .arg(QDateTime::currentMSecsSinceEpoch());
+        m_weapi->desktopGet(path, handleResult);
+        return;
+    }
+
+    QJsonObject data;
+    data.insert(QStringLiteral("key"), unikey);
+    data.insert(QStringLiteral("type"), 3);
+    m_weapi->eapiPost(QStringLiteral("/login/qrcode/client/login"),
+                      QStringLiteral("/api/login/qrcode/client/login"), data, handleResult);
+}
+
+void NeteaseApi::sendSmsCaptcha(const QString &phone, const QJSValue &onSuccess,
+                                const QJSValue &onError) {
+    const QString p = phone.trimmed();
+    static const QRegularExpression re(QStringLiteral("^1[3-9]\\d{9}$"));
+    if (!re.match(p).hasMatch()) {
+        deliverFailure(onSuccess, onError, QStringLiteral("请输入正确的 11 位手机号"));
+        return;
+    }
+    QPointer<NeteaseApi> self(this);
+    m_weapi->ensureAnonymousToken([self, p, onSuccess, onError](bool) {
+        if (!self || self->m_shuttingDown) return;
+        QJsonObject body;
+        body.insert(QStringLiteral("cellphone"), p);
+        body.insert(QStringLiteral("ctcode"), QStringLiteral("86"));
+        self->m_weapi->weapiPost(
+            QStringLiteral("/weapi/sms/captcha/sent"), body,
+            [self, onSuccess, onError](const QJsonObject &resp, const QString &err) {
+                if (!self || self->m_shuttingDown) return;
+                if (!err.isEmpty()) {
+                    self->deliverFailure(onSuccess, onError, err);
+                    return;
+                }
+                QJsonObject out = resp;
+                QString msg = resp.value(QStringLiteral("message")).toString();
+                if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
+                if (msg.isEmpty() && resp.contains(QStringLiteral("data"))
+                    && resp.value(QStringLiteral("data")).isBool()
+                    && resp.value(QStringLiteral("data")).toBool())
+                    msg = QStringLiteral("验证码已发送");
+                out.insert(QStringLiteral("message"), msg);
+                out.insert(QStringLiteral("msg"), msg);
+                self->deliver(onSuccess, out);
+            });
+    });
+}
+
+void NeteaseApi::loginBySms(const QString &phone, const QString &captcha,
+                            const QJSValue &onSuccess, const QJSValue &onError) {
+    const QString p = phone.trimmed();
+    const QString code = captcha.trimmed();
+    static const QRegularExpression phoneRe(QStringLiteral("^1[3-9]\\d{9}$"));
+    if (!phoneRe.match(p).hasMatch()) {
+        deliverFailure(onSuccess, onError, QStringLiteral("请输入正确的 11 位手机号"));
+        return;
+    }
+    if (code.isEmpty()) {
+        deliverFailure(onSuccess, onError, QStringLiteral("请输入短信验证码"));
+        return;
+    }
+    QPointer<NeteaseApi> self(this);
+    m_weapi->ensureAnonymousToken([self, p, code, onSuccess, onError](bool) {
+        if (!self || self->m_shuttingDown) return;
+        QJsonObject body;
+        body.insert(QStringLiteral("phone"), p);
+        body.insert(QStringLiteral("countrycode"), QStringLiteral("86"));
+        body.insert(QStringLiteral("captcha"), code);
+        body.insert(QStringLiteral("rememberLogin"), QStringLiteral("true"));
+        self->m_weapi->weapiPost(
+            QStringLiteral("/weapi/w/login/cellphone"), body,
+            [self, onSuccess, onError](const QJsonObject &resp, const QString &err) {
+                if (!self || self->m_shuttingDown) return;
+                if (!err.isEmpty()) {
+                    self->deliverFailure(onSuccess, onError, err);
+                    return;
+                }
+                QJsonObject out = resp;
+                QString msg = resp.value(QStringLiteral("message")).toString();
+                if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
+                const int code = resp.value(QStringLiteral("code")).toInt(-1);
+                bool loggedIn = false;
+                if (code == 200) {
+                    self->absorbLoginCookies(resp.value(QStringLiteral("cookie")).toString());
+                    self->saveCookies();
+                    loggedIn = !self->m_weapi->jar()->value(QStringLiteral("MUSIC_U")).isEmpty();
+                    if (loggedIn) {
+                        self->m_offline.setOffline(false);
+                        if (msg.isEmpty()) msg = QStringLiteral("登录成功");
+                    } else if (msg.isEmpty()) {
+                        msg = QStringLiteral("登录信息不完整，请重试");
+                    }
+                }
+                out.insert(QStringLiteral("loggedIn"), loggedIn);
+                out.insert(QStringLiteral("message"), msg);
+                out.insert(QStringLiteral("msg"), msg);
+                qInfo() << "[login] SMS login code:" << code << "loggedIn:" << loggedIn
+                        << "msg:" << msg;
+                self->deliver(onSuccess, out);
+            });
+    });
 }

@@ -14,6 +14,8 @@ INCLUDEPATH += $$PWD/src
 SOURCES += \
     src/plugin/PluginEntry.cpp \
     src/core/Crypto.cpp \
+    src/core/QrCode.cpp \
+    src/third_party/qrcodegen/qrcodegen.cpp \
     src/api/WeapiClient.cpp \
     src/app/LocalLibrary.cpp \
     src/app/NeteaseDownloads.cpp \
@@ -23,6 +25,7 @@ SOURCES += \
 
 HEADERS += \
     src/core/Crypto.h \
+    src/core/QrCode.h \
     src/core/AppPaths.h \
     src/api/WeapiClient.h \
     src/app/LocalLibrary.h \
