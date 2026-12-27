@@ -744,6 +744,9 @@ void NeteaseApi::loginBySms(const QString &phone, const QString &captcha,
     m_weapi->ensureAnonymousToken([self, p, code, onSuccess, onError](bool) {
         if (!self || self->m_shuttingDown) return;
         QJsonObject body;
+        // 对齐官方网页 JS 的字段（QueMusic 的参考实现同样带 type/https，缺失容易被判风控）
+        body.insert(QStringLiteral("type"), QStringLiteral("0"));
+        body.insert(QStringLiteral("https"), QStringLiteral("true"));
         body.insert(QStringLiteral("phone"), p);
         body.insert(QStringLiteral("countrycode"), QStringLiteral("86"));
         body.insert(QStringLiteral("captcha"), code);
