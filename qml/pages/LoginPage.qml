@@ -52,7 +52,6 @@ Rectangle {
         qrExpired = false
         qrFails = 0
         qrStatus = "正在获取二维码..."
-        qrPollTimer.stop()
 
         ApiClient.qrLoginStart(function(d) {
             loginPage.qrLoading = false
@@ -66,7 +65,6 @@ Rectangle {
             loginPage.qrStatus = "等待扫码"
             loginPage.qrFails = 0
             loginPage.qrExpired = false
-            qrPollTimer.restart()
         }, function(e) {
             loginPage.qrLoading = false
             loginPage.qrStatus = ""
@@ -91,18 +89,16 @@ Rectangle {
                 loginPage.qrFails = 0
             } else if (code === 803) {
                 if (d.loggedIn) {
-                    qrPollTimer.stop()
+                    loginPage.qrExpired = true
                     loginPage.qrStatus = "登录成功"
                     loginPage.qrError = ""
                     loginPage.loggedIn()
                 } else {
-                    qrPollTimer.stop()
                     loginPage.qrExpired = true
                     loginPage.qrStatus = ""
                     loginPage.qrError = d.msg || "登录信息不完整，请刷新二维码"
                 }
             } else if (code === 800) {
-                qrPollTimer.stop()
                 loginPage.qrExpired = true
                 loginPage.qrStatus = ""
                 loginPage.qrError = "二维码已过期，请点击刷新"
@@ -111,17 +107,15 @@ Rectangle {
                 loginPage.qrStatus = ""
                 loginPage.qrError = d.msg || ("登录状态异常 (" + code + ")")
                 if (loginPage.qrFails >= 3) {
-                    qrPollTimer.stop()
                     loginPage.qrExpired = true
                 }
             }
         }, function(e) {
             loginPage.qrChecking = false
             loginPage.qrFails += 1
+            loginPage.qrError = "网络错误: " + e
             if (loginPage.qrFails >= 3) {
-                qrPollTimer.stop()
                 loginPage.qrExpired = true
-                loginPage.qrError = "网络错误: " + e
             }
         })
     }
@@ -358,6 +352,7 @@ Rectangle {
                     cache: false
                     smooth: false
                     visible: loginPage.qrImage !== "" && !loginPage.qrLoading
+                             && !loginPage.qrExpired && loginPage.qrError === ""
                 }
 
                 Text {
@@ -370,7 +365,7 @@ Rectangle {
                     color: "#555555"
                     font.pixelSize: Theme.fontSmall
                     font.family: Theme.fontFamily
-                    visible: loginPage.qrLoading || loginPage.qrError !== ""
+                    visible: loginPage.qrLoading || loginPage.qrError !== "" || loginPage.qrExpired
                 }
             }
 

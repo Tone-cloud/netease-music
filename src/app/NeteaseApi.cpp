@@ -647,6 +647,8 @@ void NeteaseApi::qrLoginCheck(const QString &unikey, const QJSValue &onSuccess,
         QString msg = resp.value(QStringLiteral("message")).toString();
         if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
         if (msg.isEmpty()) msg = data.value(QStringLiteral("message")).toString();
+        if (msg.isEmpty()) msg = data.value(QStringLiteral("msg")).toString();
+        if (msg.isEmpty()) msg = data.value(QStringLiteral("blockText")).toString();
 
         if (code == 803) {
             QString cookie = resp.value(QStringLiteral("cookie")).toString();
@@ -711,6 +713,9 @@ void NeteaseApi::sendSmsCaptcha(const QString &phone, const QJSValue &onSuccess,
                 QJsonObject out = resp;
                 QString msg = resp.value(QStringLiteral("message")).toString();
                 if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
+                const QJsonObject data = resp.value(QStringLiteral("data")).toObject();
+                if (msg.isEmpty()) msg = data.value(QStringLiteral("message")).toString();
+                if (msg.isEmpty()) msg = data.value(QStringLiteral("blockText")).toString();
                 if (msg.isEmpty() && resp.contains(QStringLiteral("data"))
                     && resp.value(QStringLiteral("data")).isBool()
                     && resp.value(QStringLiteral("data")).toBool())
@@ -754,6 +759,9 @@ void NeteaseApi::loginBySms(const QString &phone, const QString &captcha,
                 QJsonObject out = resp;
                 QString msg = resp.value(QStringLiteral("message")).toString();
                 if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
+                const QJsonObject data = resp.value(QStringLiteral("data")).toObject();
+                if (msg.isEmpty()) msg = data.value(QStringLiteral("message")).toString();
+                if (msg.isEmpty()) msg = data.value(QStringLiteral("blockText")).toString();
                 const int code = resp.value(QStringLiteral("code")).toInt(-1);
                 bool loggedIn = false;
                 if (code == 200) {

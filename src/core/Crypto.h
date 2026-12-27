@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QString>
 
 // NetEase weapi 加密（AES-128-CBC 双层 + RSA 无填充模幂）。

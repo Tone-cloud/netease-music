@@ -180,7 +180,7 @@ void NeteaseWeapi::startAnonymousAttempt() {
             for (auto &w : waiters) { if (w) w(true); }
             return;
         }
-        if (m_anonAttempts < 3) {
+        if (m_anonAttempts < 5) {
             qWarning() << "[identity] register anonymous failed (attempt" << m_anonAttempts
                        << "):" << msg << "- retrying with new deviceId";
             startAnonymousAttempt();
