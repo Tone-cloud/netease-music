@@ -141,12 +141,6 @@ void NeteaseWeapi::prepareWearJar() {
     m_wearJar->setSimpleCookie(QStringLiteral("os"), QStringLiteral("andrwear"));
     m_wearJar->setSimpleCookie(QStringLiteral("channel"), QStringLiteral("xtc-store"));
     m_wearJar->setSimpleCookie(QStringLiteral("deviceId"), watchDeviceId());
-    const QStringList shared = {QStringLiteral("MUSIC_U"), QStringLiteral("MUSIC_A"),
-                                QStringLiteral("__csrf"), QStringLiteral("NMTID")};
-    for (const QString &k : shared) {
-        const QString v = m_jar->value(k);
-        if (!v.isEmpty()) m_wearJar->setSimpleCookie(k, v);
-    }
 }
 
 void NeteaseWeapi::syncWearToMain() {
@@ -595,12 +589,6 @@ void NeteaseWeapi::wearablePost(const QString &apiPath, const QJsonObject &param
     header.insert(QStringLiteral("requestId"),
                   QString::number(QDateTime::currentMSecsSinceEpoch()) + QLatin1Char('_')
                       + QString::number(1000 + QRandomGenerator::global()->bounded(9000)));
-    for (const QString &k : {QStringLiteral("MUSIC_U"), QStringLiteral("MUSIC_A"),
-                             QStringLiteral("__csrf")}) {
-        const QString v = m_jar->value(k);
-        if (!v.isEmpty()) header.insert(k, v);
-    }
-
     QJsonObject payload = params;
     payload.insert(QStringLiteral("header"), header);
     payload.insert(QStringLiteral("e_r"), QStringLiteral("true"));
