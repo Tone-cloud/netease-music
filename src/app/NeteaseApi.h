@@ -91,9 +91,9 @@ public:
 private:
     using FetchFn = std::function<void(const NeteaseWeapi::JsonCallback &)>;
 
-    void deliver(const QJSValue &callback, const QJsonObject &data);
-    void deliverBool(const QJSValue &callback, bool value);
-    void deliverFailure(const QJSValue &onSuccess, const QJSValue &onError, const QString &message);
+    void deliver(QJSValue callback, const QJsonObject &data);
+    void deliverBool(QJSValue callback, bool value);
+    void deliverFailure(QJSValue onSuccess, QJSValue onError, const QString &message);
     void serveUserEndpoint(const QString &key,
                            const std::function<void(NeteaseWeapi::JsonCallback)> &fetch,
                            const QJSValue &onSuccess, const QJSValue &onError);

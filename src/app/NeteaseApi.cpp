@@ -71,18 +71,17 @@ void NeteaseApi::shutdown() {
     if (m_login) m_login->stop();
 }
 
-void NeteaseApi::deliver(const QJSValue &callback, const QJsonObject &data) {
+void NeteaseApi::deliver(QJSValue callback, const QJsonObject &data) {
     if (!callback.isCallable() || !m_engine) return;
     callback.call(QJSValueList() << m_engine->toScriptValue(data));
 }
 
-void NeteaseApi::deliverBool(const QJSValue &callback, bool value) {
+void NeteaseApi::deliverBool(QJSValue callback, bool value) {
     if (!callback.isCallable()) return;
     callback.call(QJSValueList() << QJSValue(value));
 }
 
-void NeteaseApi::deliverFailure(const QJSValue &onSuccess, const QJSValue &onError,
-                                const QString &message) {
+void NeteaseApi::deliverFailure(QJSValue onSuccess, QJSValue onError, const QString &message) {
     if (onError.isCallable()) {
         onError.call(QJSValueList() << QJSValue(message));
     } else {
