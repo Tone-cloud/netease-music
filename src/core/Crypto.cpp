@@ -110,6 +110,54 @@ void aesEncryptBlock(const uint8_t in[16], const uint8_t rk[176], uint8_t out[16
     std::memcpy(out, s, 16);
 }
 
+uint8_t invSbox(uint8_t x) {
+    static uint8_t table[256];
+    static bool ready = false;
+    if (!ready) {
+        for (int i = 0; i < 256; ++i) table[kSbox[i]] = static_cast<uint8_t>(i);
+        ready = true;
+    }
+    return table[x];
+}
+
+void aesDecryptBlock(const uint8_t in[16], const uint8_t rk[176], uint8_t out[16]) {
+    uint8_t s[16];
+    std::memcpy(s, in, 16);
+    for (int i = 0; i < 16; ++i) s[i] ^= rk[160 + i];
+
+    for (int round = 9; round >= 1; --round) {
+        // InvShiftRows
+        uint8_t t[16];
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c)
+                t[r + 4 * c] = s[r + 4 * ((c - r + 16) % 4)];
+        std::memcpy(s, t, 16);
+        // InvSubBytes
+        for (int i = 0; i < 16; ++i) s[i] = invSbox(s[i]);
+        // AddRoundKey
+        for (int i = 0; i < 16; ++i) s[i] ^= rk[round * 16 + i];
+        // InvMixColumns
+        for (int c = 0; c < 4; ++c) {
+            const uint8_t a0 = s[c * 4 + 0];
+            const uint8_t a1 = s[c * 4 + 1];
+            const uint8_t a2 = s[c * 4 + 2];
+            const uint8_t a3 = s[c * 4 + 3];
+            s[c * 4 + 0] = static_cast<uint8_t>(gfMul(a0, 14) ^ gfMul(a1, 11) ^ gfMul(a2, 13) ^ gfMul(a3, 9));
+            s[c * 4 + 1] = static_cast<uint8_t>(gfMul(a0, 9) ^ gfMul(a1, 14) ^ gfMul(a2, 11) ^ gfMul(a3, 13));
+            s[c * 4 + 2] = static_cast<uint8_t>(gfMul(a0, 13) ^ gfMul(a1, 9) ^ gfMul(a2, 14) ^ gfMul(a3, 11));
+            s[c * 4 + 3] = static_cast<uint8_t>(gfMul(a0, 11) ^ gfMul(a1, 13) ^ gfMul(a2, 9) ^ gfMul(a3, 14));
+        }
+    }
+
+    // final round
+    uint8_t t[16];
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            t[r + 4 * c] = s[r + 4 * ((c - r + 16) % 4)];
+    for (int i = 0; i < 16; ++i) t[i] = invSbox(t[i]);
+    for (int i = 0; i < 16; ++i) out[i] = static_cast<uint8_t>(t[i] ^ rk[i]);
+}
+
 // ───────────────────────── BigUInt（只做 weapi 需要的运算）─────────────────────────
 
 class BigUInt {
@@ -369,6 +417,24 @@ QByteArray aesEcbEncrypt(const QByteArray &data, const QByteArray &key) {
         uint8_t enc[16];
         aesEncryptBlock(reinterpret_cast<const uint8_t *>(in.constData()) + off, rk, enc);
         std::memcpy(out.data() + off, enc, 16);
+    }
+    return out;
+}
+
+QByteArray aesEcbDecrypt(const QByteArray &data, const QByteArray &key) {
+    if (key.size() != 16 || data.isEmpty() || data.size() % 16 != 0) return QByteArray();
+    uint8_t rk[176];
+    aesKeyExpansion(reinterpret_cast<const uint8_t *>(key.constData()), rk);
+    QByteArray out;
+    out.resize(data.size());
+    for (int off = 0; off < data.size(); off += 16) {
+        uint8_t dec[16];
+        aesDecryptBlock(reinterpret_cast<const uint8_t *>(data.constData()) + off, rk, dec);
+        std::memcpy(out.data() + off, dec, 16);
+    }
+    if (!out.isEmpty()) {
+        const int pad = static_cast<uint8_t>(out.at(out.size() - 1));
+        if (pad > 0 && pad <= 16 && pad <= out.size()) out.chop(pad);
     }
     return out;
 }

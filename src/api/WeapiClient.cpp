@@ -648,12 +648,26 @@ void NeteaseWeapi::wearablePost(const QString &apiPath, const QJsonObject &param
             return;
         }
         QJsonParseError pe{};
-        const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
+        QByteArray plain = data;
+        QJsonDocument doc = QJsonDocument::fromJson(plain, &pe);
+        if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+            // e_r=true 时穿戴端返回 AES-128-ECB 原始密文（非 hex），先解密再解析
+            const QByteArray dec = netease::aesEcbDecrypt(data, QByteArrayLiteral("e82ckenh8dichen8"));
+            if (dec.size() >= 2 && static_cast<unsigned char>(dec.at(0)) == 0x1f
+                && static_cast<unsigned char>(dec.at(1)) == 0x8b) {
+                qWarning() << "[wearable]" << apiPath << "decrypted response is gzip, bytes:" << dec.size();
+            } else if (!dec.isEmpty()) {
+                plain = dec;
+                pe = QJsonParseError();
+                doc = QJsonDocument::fromJson(plain, &pe);
+            }
+        }
         if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
             qWarning() << "[wearable]" << apiPath << "parse error:" << pe.errorString()
                        << "bytes:" << data.size()
                        << "encoding:" << reply->rawHeader("Content-Encoding")
-                       << "hex:" << data.left(24).toHex();
+                       << "hex:" << data.left(24).toHex()
+                       << "plainHex:" << plain.left(24).toHex();
             if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
             return;
         }

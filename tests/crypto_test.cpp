@@ -62,6 +62,16 @@ int main() {
     expectEq("eapi aes-ecb(abc)",
              aesEcbEncryptHex(QByteArrayLiteral("abc"), QByteArrayLiteral("e82ckenh8dichen8")),
              QStringLiteral("527F86669B8067F97D699B71FEF4A51B"));
+    expectEq("eapi aes-ecb decrypt(hello)",
+             QString::fromLatin1(aesEcbDecrypt(
+                 QByteArray::fromHex("3329CABA8FB561FF0086A5823D14F529"),
+                 QByteArrayLiteral("e82ckenh8dichen8"))),
+             QStringLiteral("hello"));
+    expectEq("eapi aes-ecb decrypt(abc)",
+             QString::fromLatin1(aesEcbDecrypt(
+                 QByteArray::fromHex("527F86669B8067F97D699B71FEF4A51B"),
+                 QByteArrayLiteral("e82ckenh8dichen8"))),
+             QStringLiteral("abc"));
     expectEq("anonymousUsername",
              anonymousUsername(QStringLiteral(
                  "dab97472bbd76028e2e8a00cc958a889bb9c88647f2585dbd70b")),

@@ -12,6 +12,7 @@ QString rsaEncryptWeapi(const QString &text);
 
 // eapi（AES-128-ECB，大写十六进制，PKCS7）与匿名设备注册用户名
 QByteArray aesEcbEncrypt(const QByteArray &data, const QByteArray &key);
+QByteArray aesEcbDecrypt(const QByteArray &data, const QByteArray &key);
 QString aesEcbEncryptHex(const QByteArray &data, const QByteArray &key);
 QString md5Hex(const QByteArray &data);
 QString anonymousUsername(const QString &deviceId);
