@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QRandomGenerator>
 #include <QtGlobal>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <vector>

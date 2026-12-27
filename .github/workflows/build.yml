@@ -73,6 +73,7 @@ jobs:
 
       - name: Build plugin .so with qmake
         run: |
+          set -euo pipefail
           ./qt-5.15.2-for-aarch64-dictpen-linux/bin/qmake netease.pro 2>&1 | tee qmake.log
           make -j$(nproc) 2>&1 | tee make.log
           ls -lh build/
