@@ -651,7 +651,9 @@ void NeteaseWeapi::wearablePost(const QString &apiPath, const QJsonObject &param
         const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
         if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
             qWarning() << "[wearable]" << apiPath << "parse error:" << pe.errorString()
-                       << "bytes:" << data.size();
+                       << "bytes:" << data.size()
+                       << "encoding:" << reply->rawHeader("Content-Encoding")
+                       << "hex:" << data.left(24).toHex();
             if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
             return;
         }
