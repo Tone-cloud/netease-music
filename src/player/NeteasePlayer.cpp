@@ -424,12 +424,9 @@ void NeteasePlayer::playWithSystemPlayer(const QString &filePath) {
     void* result = playAudio(mediaManager, entity, true);
     qDebug() << "[NeteasePlayer] step5: playAudio returned" << result;
 
-    // ========== Step 6: showAudioPlayer（弹出系统播放器界面） ==========
-    if (showPlayer && global) {
-        qDebug() << "[NeteasePlayer] step6: showAudioPlayer...";
-        showPlayer(global);
-        qDebug() << "[NeteasePlayer] step6: showAudioPlayer done";
-    }
+    // Step 6 已移除：不弹出宿主系统播放器界面，避免宿主用自带列表接管播放；
+    // 播放队列完全由插件播放页按插件歌单列表控制。
+    Q_UNUSED(showPlayer);
 
     // ========== Step 7: 校正播放状态 ==========
     if (mpm && playState && onClickedPlay) {
@@ -473,6 +470,61 @@ void NeteasePlayer::playWithSystemPlayer(const QString &filePath) {
     }
     m_systemPlayerTimer->start(2000);  // 每2秒检查一次
     qDebug() << "[NeteasePlayer] DONE: system player playback started, monitoring...";
+}
+
+void NeteasePlayer::togglePause() {
+    typedef void *(*InstanceFunc)();
+    typedef int (*PlayStateFunc)(void *);
+    typedef void (*ClickFunc)(void *);
+    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
+    auto playState = (PlayStateFunc)resolveSymbol("_ZNK19YMediaPlayerManager9playStateEv");
+    auto onClickedPlay = (ClickFunc)resolveSymbol("_ZN19YMediaPlayerManager13onClickedPlayEv");
+    auto onClickedPause = (ClickFunc)resolveSymbol("_ZN19YMediaPlayerManager14onClickedPauseEv");
+    if (!mpmInstance || !playState) return;
+    void *mpm = mpmInstance();
+    if (!mpm) return;
+    const int state = playState(mpm);
+    if (state == HOST_PLAYING) {
+        if (onClickedPause) onClickedPause(mpm);
+    } else {
+        if (onClickedPlay) onClickedPlay(mpm);
+    }
+    qDebug() << "[NeteasePlayer] togglePause, previous state:" << state;
+}
+
+int NeteasePlayer::hostPlayState() {
+    typedef void *(*InstanceFunc)();
+    typedef int (*PlayStateFunc)(void *);
+    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
+    auto playState = (PlayStateFunc)resolveSymbol("_ZNK19YMediaPlayerManager9playStateEv");
+    if (!mpmInstance || !playState) return -1;
+    void *mpm = mpmInstance();
+    if (!mpm) return -1;
+    return playState(mpm);
+}
+
+qint64 NeteasePlayer::positionMs() {
+    typedef void *(*InstanceFunc)();
+    typedef qint64 (*PosFunc)(void *);
+    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
+    auto posFn = (PosFunc)resolveSymbol("_ZNK19YMediaPlayerManager10currentPosEv");
+    if (!mpmInstance || !posFn) return 0;
+    void *mpm = mpmInstance();
+    if (!mpm) return 0;
+    const qint64 v = posFn(mpm);
+    return v > 0 ? v : 0;
+}
+
+qint64 NeteasePlayer::durationMs() {
+    typedef void *(*InstanceFunc)();
+    typedef qint64 (*DurFunc)(void *);
+    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
+    auto durFn = (DurFunc)resolveSymbol("_ZNK19YMediaPlayerManager8durationEv");
+    if (!mpmInstance || !durFn) return 0;
+    void *mpm = mpmInstance();
+    if (!mpm) return 0;
+    const qint64 v = durFn(mpm);
+    return v > 0 ? v : 0;
 }
 
 // 直接扫描本地音乐目录，离线兜底（字段与 Go server /local/list 保持一致）

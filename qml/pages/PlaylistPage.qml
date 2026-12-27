@@ -7,6 +7,7 @@ Rectangle {
     width: Theme.screenWidth
     height: Theme.screenHeight
     color: Theme.bgPrimary
+    clip: true
 
     signal backClicked()
     signal playSong(var song, var contextSongs)
@@ -30,89 +31,47 @@ Rectangle {
 
     Component.onCompleted: playlistPage.loaded(playlistPage)
 
-    // ── 顶部栏 ──
-    Rectangle {
+    TopBar {
         id: topBar
-        width: parent.width
-        height: Theme.titleBarHeight
-        color: Theme.bgSecondary
-
-        Rectangle {
-            width: parent.width
-            height: Theme.px(1)
-            anchors.bottom: parent.bottom
-            color: Theme.borderLight
-        }
-
-        Row {
-            anchors.fill: parent
-            anchors.leftMargin: Theme.px(6)
-            anchors.rightMargin: Theme.px(6)
-            spacing: Theme.px(4)
-
-            Rectangle {
-                width: Theme.px(22)
-                height: Theme.px(22)
-                anchors.verticalCenter: parent.verticalCenter
-                color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
-                radius: Theme.radiusSmall
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "<"
-                    color: Theme.textPrimary
-                    font.pixelSize: Theme.fontNormal
-                    font.bold: true
-                    font.family: Theme.fontFamily
-                }
-
-                MouseArea {
-                    id: backMouse
-                    anchors.fill: parent
-                    anchors.margins: Theme.px(-3)
-                    onClicked: playlistPage.backClicked()
-                }
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: playlistPage.playlistName
-                color: Theme.textPrimary
-                font.pixelSize: Theme.fontNormal
-                font.bold: true
-                font.family: Theme.fontFamily
-                elide: Text.ElideRight
-                width: parent.width - Theme.px(40)
-            }
-        }
+        title: playlistPage.playlistName
+        subtitle: playlistPage.loading ? "加载中..." : ("歌单 · " + playlistPage.songs.length + " 首")
+        onBackClicked: playlistPage.backClicked()
     }
 
-    // ── 歌单信息+操作栏（合并，节省空间）──
+    // ── 歌单信息卡片 ──
     Rectangle {
-        id: infoBar
-        width: parent.width
-        height: Theme.px(44)
-        color: Theme.bgSecondary
-        anchors.top: topBar.bottom
+        id: infoCard
+        x: 8
+        y: 32
+        width: parent.width - 16
+        height: 52
+        radius: 12
+        color: Theme.bgCard
+        border.color: Theme.border
+        border.width: 1
+        clip: true
 
+        // 左侧红色柔光装饰
         Rectangle {
-            width: parent.width
-            height: Theme.px(1)
-            anchors.bottom: parent.bottom
-            color: Theme.borderLight
+            width: 70
+            height: 70
+            radius: 35
+            x: -24
+            y: -10
+            color: Theme.withAlpha(Theme.primary, 0.16)
         }
 
         Row {
             anchors.fill: parent
-            anchors.leftMargin: Theme.px(8)
-            anchors.rightMargin: Theme.px(8)
-            spacing: Theme.px(8)
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            spacing: 8
 
             // 封面
             Rectangle {
-                width: Theme.px(32)
-                height: Theme.px(32)
-                radius: Theme.radiusSmall
+                width: 40
+                height: 40
+                radius: 9
                 clip: true
                 color: Theme.bgTertiary
                 anchors.verticalCenter: parent.verticalCenter
@@ -124,24 +83,24 @@ Rectangle {
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     cache: true
-                    sourceSize.width: Theme.px(64)
-                    sourceSize.height: Theme.px(64)
+                    sourceSize.width: 80
+                    sourceSize.height: 80
                 }
-
                 Text {
                     anchors.centerIn: parent
                     text: "♪"
-                    color: Theme.textTertiary
-                    font.pixelSize: Theme.fontMedium
-                    visible: !coverImage.status || coverImage.status === Image.Error
+                    color: "#CCFFFFFF"
+                    font.pixelSize: Theme.fontBody
+                    font.family: Theme.fontFamily
+                    visible: !playlistPage.coverImgUrl.length > 0 || coverImage.status === Image.Error
                 }
             }
 
-            // 歌单信息
+            // 信息
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.px(1)
-                width: parent.width - Theme.px(32) - Theme.px(8) - Theme.px(80)
+                width: parent.width - 40 - 8 - 100
+                spacing: 1
 
                 Text {
                     text: playlistPage.playlistName
@@ -153,72 +112,68 @@ Rectangle {
                     width: parent.width
                     maximumLineCount: 1
                 }
-
                 Text {
-                    text: (playlistPage.playCount > 0 ? formatCount(playlistPage.playCount) + "次  ·  " : "") + playlistPage.songs.length + "首"
+                    text: (playlistPage.playCount > 0 ? formatCount(playlistPage.playCount) + " 播放 · " : "")
+                          + playlistPage.songs.length + " 首"
                     color: Theme.textTertiary
                     font.pixelSize: Theme.fontTiny
                     font.family: Theme.fontFamily
+                    elide: Text.ElideRight
+                    width: parent.width
                 }
             }
 
-            // 操作按钮组：播放全部 + 下载
+            // 操作按钮
             Row {
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.px(4)
+                spacing: 6
 
-                // 播放全部按钮（紧凑）
                 Rectangle {
-                    width: Theme.px(46)
-                    height: Theme.px(26)
+                    width: 60
+                    height: 28
+                    radius: 14
                     color: playAllMouse.pressed ? Theme.primaryDark : Theme.primary
-                    radius: Theme.radiusRound
-
-                    scale: playAllMouse.pressed ? 0.93 : 1.0
+                    scale: playAllMouse.pressed ? 0.94 : 1.0
                     Behavior on scale { NumberAnimation { duration: 80 } }
 
                     Text {
                         anchors.centerIn: parent
-                        text: "▶全部"
-                        color: Theme.textOnPrimary
+                        text: "▶ 播放"
+                        color: "white"
                         font.pixelSize: Theme.fontTiny
                         font.family: Theme.fontFamily
                         font.bold: true
                     }
-
                     MouseArea {
                         id: playAllMouse
                         anchors.fill: parent
-                        onClicked: if (playlistPage.songs.length > 0) playlistPage.playAll(playlistPage.songs)
+                        anchors.margins: -2
+                        enabled: playlistPage.songs.length > 0
+                        onClicked: playlistPage.playAll(playlistPage.songs)
                     }
                 }
 
-                // 下载全部按钮
                 Rectangle {
-                    width: Theme.px(28)
-                    height: Theme.px(26)
-                    color: downloadMouse.pressed ? Theme.withAlpha(Theme.primary, 0.3) : Theme.bgCard
+                    width: 28
+                    height: 28
+                    radius: 14
+                    color: downloadMouse.pressed ? Theme.withAlpha(Theme.primary, 0.35) : Theme.bgCardHover
                     border.color: Theme.primary
-                    border.width: 0.5
-                    radius: Theme.radiusRound
+                    border.width: 1
                     visible: !playlistPage.batchDownloading
-
-                    scale: downloadMouse.pressed ? 0.93 : 1.0
-                    Behavior on scale { NumberAnimation { duration: 80 } }
 
                     Text {
                         anchors.centerIn: parent
                         text: "↓"
-                        color: Theme.primary
-                        font.pixelSize: Theme.fontNormal
+                        color: Theme.primaryLight
+                        font.pixelSize: Theme.fontBody
                         font.bold: true
                         font.family: Theme.fontFamily
                     }
-
                     MouseArea {
                         id: downloadMouse
                         anchors.fill: parent
-                        anchors.margins: Theme.px(-3)
+                        anchors.margins: -2
                         onClicked: {
                             console.log("[playlist] 开始批量下载")
                             playlistPage.startBatchDownload()
@@ -226,20 +181,19 @@ Rectangle {
                     }
                 }
 
-                // 下载中状态（显示进度数字）
                 Rectangle {
-                    width: Theme.px(44)
-                    height: Theme.px(26)
-                    color: Theme.withAlpha(Theme.primary, 0.15)
-                    border.color: Theme.primary
-                    border.width: 0.5
-                    radius: Theme.radiusRound
+                    width: 46
+                    height: 28
+                    radius: 14
+                    color: Theme.redSoft
+                    border.color: Theme.redLine
+                    border.width: 1
                     visible: playlistPage.batchDownloading
 
                     Text {
                         anchors.centerIn: parent
                         text: playlistPage.batchDone + "/" + playlistPage.batchTotal
-                        color: Theme.primary
+                        color: Theme.primaryLight
                         font.pixelSize: Theme.fontTiny
                         font.family: Theme.fontFamily
                         font.bold: true
@@ -249,92 +203,112 @@ Rectangle {
         }
     }
 
-    // ── 批量下载进度条（浮动，不占列表空间）──
+    // ── 批量下载进度条 ──
     Rectangle {
         id: batchProgressBar
-        width: parent.width
-        height: Theme.px(22)
-        color: Theme.withAlpha(Theme.primary, 0.15)
-        anchors.top: infoBar.bottom
         visible: playlistPage.batchDownloading
+        x: 8
+        y: infoCard.y + infoCard.height + 4
+        width: parent.width - 16
+        height: 22
+        radius: 8
+        color: Theme.bgSecondary
+        border.color: Theme.redLine
+        border.width: 1
+        clip: true
         z: 10
 
         Rectangle {
-            id: batchProgressFill
             height: parent.height
-            color: Theme.withAlpha(Theme.primary, 0.4)
-            width: playlistPage.batchTotal > 0 ? ((playlistPage.batchDone + playlistPage.batchCurrentProgress) / playlistPage.batchTotal) * parent.width : 0
+            color: Theme.withAlpha(Theme.primary, 0.35)
+            width: playlistPage.batchTotal > 0
+                   ? ((playlistPage.batchDone + playlistPage.batchCurrentProgress) / playlistPage.batchTotal) * parent.width
+                   : 0
         }
-
         Text {
             anchors.centerIn: parent
-            text: "下载 " + playlistPage.batchDone + "/" + playlistPage.batchTotal + "  " + Math.round(playlistPage.batchCurrentProgress * 100) + "%" + (playlistPage.batchCurrentName ? "  " + playlistPage.batchCurrentName : "")
+            width: parent.width - 12
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            text: "正在下载 " + playlistPage.batchDone + "/" + playlistPage.batchTotal
+                  + "  " + Math.round(playlistPage.batchCurrentProgress * 100) + "%"
+                  + (playlistPage.batchCurrentName ? "  " + playlistPage.batchCurrentName : "")
             color: Theme.textPrimary
             font.pixelSize: Theme.fontTiny
             font.family: Theme.fontFamily
         }
     }
 
-    // ── 加载状态 ──
-    Text {
+    // ── 空/加载状态 ──
+    Column {
         anchors.centerIn: parent
-        anchors.topMargin: Theme.px(44)
-        text: playlistPage.loading ? "加载中..." : "暂无歌曲"
-        color: Theme.textTertiary
-        font.pixelSize: Theme.fontSmall
-        font.family: Theme.fontFamily
+        anchors.verticalCenterOffset: 22
+        spacing: 8
         visible: playlistPage.songs.length === 0
+
+        Rectangle {
+            width: 40
+            height: 40
+            radius: 20
+            color: Theme.bgCard
+            anchors.horizontalCenter: parent.horizontalCenter
+            Text {
+                anchors.centerIn: parent
+                text: playlistPage.loading ? "…" : "♪"
+                color: Theme.textTertiary
+                font.pixelSize: Theme.fontLarge
+                font.family: Theme.fontFamily
+            }
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: playlistPage.loading ? "正在加载歌单..." : "这个歌单还没有歌曲"
+            color: Theme.textTertiary
+            font.pixelSize: Theme.fontSmall
+            font.family: Theme.fontFamily
+        }
     }
 
-    // ── 歌曲列表（占满剩余空间）──
+    // ── 歌曲列表 ──
     ListView {
         id: songList
-        anchors.top: infoBar.bottom
+        anchors.top: infoCard.bottom
+        anchors.topMargin: playlistPage.batchDownloading ? 30 : 6
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
-        cacheBuffer: Theme.px(300)
+        cacheBuffer: 300
         visible: playlistPage.songs.length > 0
         model: playlistPage.songs
-        spacing: Theme.px(0)
+        spacing: 4
+
+        header: Item { width: 1; height: 2 }
+        footer: Item { width: 1; height: 8 }
 
         delegate: Rectangle {
             id: songItem
-            width: parent.width
-            height: Theme.px(46)
-            radius: Theme.radiusMedium
-            color: songMouse.pressed ? Theme.bgCardHover : (index % 2 === 0 ? Theme.bgPrimary : Theme.bgCard)
-            anchors.leftMargin: Theme.px(4)
-            anchors.rightMargin: Theme.px(4)
-            border.color: Theme.borderLight
-            border.width: 0
+            x: 8
+            width: songList.width - 16
+            height: 40
+            radius: 10
+            color: songMouse.pressed ? Theme.bgCardHover : Theme.bgCard
+            border.color: Theme.border
+            border.width: 1
 
             Behavior on color { ColorAnimation { duration: 80 } }
 
             Row {
                 anchors.fill: parent
-                anchors.leftMargin: Theme.px(10)
-                anchors.rightMargin: Theme.px(10)
-                spacing: Theme.px(10)
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 8
 
-                // 序号
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: index + 1
-                    color: index < 3 ? Theme.primary : Theme.textTertiary
-                    font.pixelSize: Theme.fontSmall
-                    font.family: Theme.fontFamily
-                    font.bold: index < 3
-                    width: Theme.px(18)
-                    horizontalAlignment: Text.AlignHCenter
-                }
-
-                // 封面
+                // 序号 / 封面
                 Rectangle {
-                    width: Theme.px(32)
-                    height: Theme.px(32)
-                    radius: Theme.px(8)
+                    width: 28
+                    height: 28
+                    radius: 7
                     clip: true
                     color: Theme.bgTertiary
                     anchors.verticalCenter: parent.verticalCenter
@@ -345,34 +319,43 @@ Rectangle {
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
                         cache: true
-                        sourceSize.width: Theme.px(64)
-                        sourceSize.height: Theme.px(64)
+                        sourceSize.width: 56
+                        sourceSize.height: 56
+                        visible: !!modelData.cover
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !modelData.cover
+                        text: index + 1
+                        color: index < 3 ? Theme.primaryLight : Theme.textTertiary
+                        font.pixelSize: Theme.fontSmall
+                        font.family: Theme.fontFamily
+                        font.bold: index < 3
                     }
 
                     // 已下载标记
                     Rectangle {
-                        width: Theme.px(10)
-                        height: Theme.px(10)
-                        radius: Theme.px(5)
-                        color: Theme.primary
+                        visible: modelData.downloaded === true
+                        width: 9
+                        height: 9
+                        radius: 5
+                        color: Theme.success
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
-                        anchors.rightMargin: Theme.px(-2)
-                        anchors.bottomMargin: Theme.px(-2)
-                        visible: modelData.downloaded === true
+                        anchors.rightMargin: -1
+                        anchors.bottomMargin: -1
                         border.color: Theme.bgCard
                         border.width: 1
                     }
                 }
 
-                // 歌曲信息
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - Theme.px(18) - Theme.px(32) - Theme.px(10) - Theme.px(28) - Theme.px(20)
-                    spacing: Theme.px(2)
+                    width: parent.width - 28 - 8 - 26 - 8
+                    spacing: 1
 
                     Text {
-                        text: modelData.name
+                        text: modelData.name || ""
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fontSmall
                         font.family: Theme.fontFamily
@@ -381,7 +364,7 @@ Rectangle {
                         maximumLineCount: 1
                     }
                     Text {
-                        text: modelData.artist + (modelData.album ? "  ·  " + modelData.album : "")
+                        text: (modelData.artist || "未知歌手") + (modelData.album ? " · " + modelData.album : "")
                         color: Theme.textTertiary
                         font.pixelSize: Theme.fontTiny
                         font.family: Theme.fontFamily
@@ -391,27 +374,24 @@ Rectangle {
                     }
                 }
 
-                // 播放按钮
                 Rectangle {
-                    width: Theme.px(28)
-                    height: Theme.px(28)
-                    radius: Theme.px(14)
-                    color: playBtnMouse.pressed ? Theme.primaryDark : Theme.primary
+                    width: 26
+                    height: 26
+                    radius: 13
                     anchors.verticalCenter: parent.verticalCenter
-
-                    scale: playBtnMouse.pressed ? 0.9 : 1.0
-                    Behavior on scale { NumberAnimation { duration: 80 } }
+                    color: playBtnMouse.pressed ? Theme.primaryDark : Theme.withAlpha(Theme.primary, 0.9)
 
                     Text {
                         anchors.centerIn: parent
                         text: "▶"
                         color: "white"
-                        font.pixelSize: Theme.fontSmall
-                        font.bold: true
+                        font.pixelSize: Theme.fontTiny
+                        font.family: Theme.fontFamily
                     }
                     MouseArea {
                         id: playBtnMouse
                         anchors.fill: parent
+                        anchors.margins: -3
                         onClicked: playlistPage.playSong(modelData, playlistPage.songs)
                     }
                 }
@@ -419,7 +399,6 @@ Rectangle {
 
             MouseArea {
                 id: songMouse
-                // 放到内容层下面，行内播放按钮才能收到点击并显示按压反馈
                 z: -1
                 anchors.fill: parent
                 onClicked: playlistPage.playSong(modelData, playlistPage.songs)
@@ -427,16 +406,15 @@ Rectangle {
         }
     }
 
-    // ── 工具函数 ──
     function formatCount(n) {
         if (n >= 100000000) return (n / 100000000).toFixed(1) + "亿"
         if (n >= 10000) return (n / 10000).toFixed(1) + "万"
         return n
     }
 
-    // ── 加载歌单 ──
     function load(id) {
         if (!id) return
+        if (playlistPage.loading && playlistPage.playlistId === id) return
         playlistPage.playlistId = id
         playlistPage.loading = true
         playlistPage.songs = []
@@ -444,26 +422,26 @@ Rectangle {
         playlistPage.playCount = 0
 
         if (id === "daily") {
+            playlistPage.playlistName = "每日推荐"
             ApiClient.dailyRecommend(function(d) {
                 playlistPage.loading = false
-                playlistPage.playlistName = "每日推荐-" + todayString()
-                if (d.code === 200 && d.data && d.data.dailySongs) {
+                if (d && d.code === 200 && d.data && d.data.dailySongs) {
                     parseSongs(d.data.dailySongs)
                 }
             }, function(e) { playlistPage.loading = false })
         } else if (id === "recent") {
+            playlistPage.playlistName = "最近播放"
             ApiClient.recentSong(100, function(d) {
                 playlistPage.loading = false
-                playlistPage.playlistName = "最近播放"
-                if (d.code === 200 && d.data) parseRecentSongs(d.data)
+                if (d && d.code === 200 && d.data) parseRecentSongs(d.data)
             }, function(e) { playlistPage.loading = false })
         } else if (id === "fm") {
-            playlistPage.playlistName = "私人FM"
+            playlistPage.playlistName = "私人 FM"
             loadFMTracks(0, [])
         } else if (id.indexOf("top_") === 0) {
             ApiClient.topListDetail(id.substring(4), function(d) {
                 playlistPage.loading = false
-                if (d.code === 200 && d.playlist) {
+                if (d && d.code === 200 && d.playlist) {
                     playlistPage.playlistName = d.playlist.name
                     playlistPage.coverImgUrl = d.playlist.coverImgUrl || d.playlist.picUrl || ""
                     playlistPage.playCount = d.playlist.playCount || 0
@@ -473,7 +451,7 @@ Rectangle {
         } else {
             ApiClient.playlistDetail(id, function(d) {
                 playlistPage.loading = false
-                if (d.code === 200 && d.playlist) {
+                if (d && d.code === 200 && d.playlist) {
                     playlistPage.playlistName = d.playlist.name
                     playlistPage.coverImgUrl = d.playlist.coverImgUrl || d.playlist.picUrl || ""
                     playlistPage.playCount = d.playlist.playCount || 0
@@ -513,14 +491,14 @@ Rectangle {
     }
 
     function loadFMTracks(round, tracks) {
-        if (round >= 5) {
+        if (round >= 3) {
             playlistPage.loading = false
             parseSongs(tracks)
             return
         }
         ApiClient.personalFM(function(d) {
             var nextTracks = tracks
-            if (d.code === 200 && d.data) nextTracks = tracks.concat(d.data)
+            if (d && d.code === 200 && d.data) nextTracks = tracks.concat(d.data)
             loadFMTracks(round + 1, nextTracks)
         }, function(e) {
             playlistPage.loading = false
@@ -528,15 +506,9 @@ Rectangle {
         })
     }
 
-    function todayString() {
-        var d = new Date()
-        function pad(n) { return n < 10 ? "0" + n : String(n) }
-        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate())
-    }
-
     // ── 批量下载 ──
     function startBatchDownload() {
-        if (playlistPage.songs.length === 0) return
+        if (playlistPage.songs.length === 0 || playlistPage.batchDownloading) return
         var taskList = []
         for (var i = 0; i < playlistPage.songs.length; i++) {
             var s = playlistPage.songs[i]
@@ -550,36 +522,34 @@ Rectangle {
         playlistPage.batchDownloading = true
 
         ApiClient.batchStart(taskList, function(d) {
-            if (d.code === 200) {
-                console.log("[batch] 开始批量下载，共", d.total, "首")
+            if (d && d.code === 200) {
                 batchStatusTimer.start()
+            } else {
+                playlistPage.batchDownloading = false
             }
         }, function(e) {
-            console.log("[batch] 启动失败:", e)
             playlistPage.batchDownloading = false
         })
     }
 
     function checkBatchStatus() {
         ApiClient.batchStatus(function(d) {
-            if (d.code === 200 && d.status) {
+            if (d && d.code === 200 && d.status) {
                 var s = d.status
-                playlistPage.batchDone = s.done
-                playlistPage.batchFailed = s.failed
+                playlistPage.batchDone = s.done || 0
+                playlistPage.batchFailed = s.failed || 0
                 playlistPage.batchCurrentName = s.currentName || ""
                 if (s.finished || s.cancelled || !s.running) {
                     playlistPage.batchDownloading = false
                     batchStatusTimer.stop()
-                    console.log("[batch] 完成，成功:", s.done, "失败:", s.failed, "跳过:", s.skipped)
                 }
             }
-        }, function(e) {
-            console.log("[batch] 查询状态失败:", e)
-        })
+        }, function(e) {})
         ApiClient.transferStatus(function(d) {
-            if (d.code === 200 && d.status && d.status.action === "download") {
+            if (d && d.code === 200 && d.status && d.status.action === "download") {
                 var s = d.status
-                playlistPage.batchCurrentProgress = s.total > 0 ? Math.max(0, Math.min(1, s.done / s.total)) : 0
+                playlistPage.batchCurrentProgress = s.total > 0
+                        ? Math.max(0, Math.min(1, s.done / s.total)) : 0
             }
         }, function(e) {})
     }

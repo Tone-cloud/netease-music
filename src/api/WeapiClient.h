@@ -70,6 +70,11 @@ public:
     void eapiPost(const QString &endpoint, const QString &innerPath, const QJsonObject &data,
                   JsonCallback cb);
 
+    // 穿戴端（手表）eapi 网关：POST https://interface3.music.163.com/eapi/...（apiPath 为 /api/...）。
+    // 用于短信验证码发送与登录：PC 端 /weapi/w/login/cellphone 会触发 -462 人机验证，
+    // 穿戴端网关不做该拦截（错误验证码返回 503 验证码错误，可正常登录）。
+    void wearablePost(const QString &apiPath, const QJsonObject &params, JsonCallback cb);
+
     // 下载直链（音频/歌词等）——返回 reply；调用者负责 finished 处理
     QNetworkReply *getRaw(const QString &url, int timeoutMs = 30000);
 
@@ -83,11 +88,17 @@ private:
     void syncEapiToMain();
     void prepareEapiJar();
     void startAnonymousAttempt();
+    void prepareWearJar();
+    void syncWearToMain();
+    QString watchDeviceId();
 
     QNetworkAccessManager *m_nam = nullptr;
     NeteaseCookieJar *m_jar = nullptr;
     QNetworkAccessManager *m_eapiNam = nullptr;
     NeteaseCookieJar *m_eapiJar = nullptr;
+    QNetworkAccessManager *m_wearNam = nullptr;
+    NeteaseCookieJar *m_wearJar = nullptr;
+    QString m_watchDeviceId;
     bool m_anonInFlight = false;
     int m_anonAttempts = 0;
     QVector<std::function<void(bool)>> m_anonWaiters;

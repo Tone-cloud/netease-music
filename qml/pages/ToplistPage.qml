@@ -1,4 +1,4 @@
-﻿import QtQuick 2.12
+import QtQuick 2.12
 import "../components"
 
 Rectangle {
@@ -7,6 +7,7 @@ Rectangle {
     width: Theme.screenWidth
     height: Theme.screenHeight
     color: Theme.bgPrimary
+    clip: true
 
     signal backClicked()
     signal openPlaylist(var id, int index)
@@ -18,7 +19,7 @@ Rectangle {
     Component.onCompleted: {
         ApiClient.toplist(function(d) {
             var list = []
-            if (d.code === 200 && d.list) {
+            if (d && d.code === 200 && d.list) {
                 for (var i = 0; i < d.list.length; i++) {
                     var item = d.list[i]
                     list.push({ name: item.name, id: item.id, desc: item.updateFrequency || "网易云音乐官方榜单" })
@@ -33,103 +34,100 @@ Rectangle {
         })
     }
 
-    // 顶部栏
-    Rectangle {
+    TopBar {
         id: topBar
-        width: parent.width
-        height: Theme.titleBarHeight
-        color: Theme.bgSecondary
+        title: "排行榜"
+        subtitle: toplistPage.loading ? "加载中..." : "网易云音乐官方榜单"
+        onBackClicked: toplistPage.backClicked()
+    }
+
+    Column {
+        anchors.centerIn: parent
+        anchors.verticalCenterOffset: 10
+        spacing: 8
+        visible: toplistPage.toplists.length === 0
 
         Rectangle {
-            width: parent.width
-            height: Theme.px(1)
-            anchors.bottom: parent.bottom
-            color: Theme.borderLight
-        }
-
-        Row {
-            anchors.fill: parent
-            anchors.leftMargin: Theme.px(6)
-            anchors.rightMargin: Theme.px(6)
-            spacing: Theme.px(4)
-
-            Rectangle {
-                width: Theme.px(22)
-                height: Theme.px(22)
-                anchors.verticalCenter: parent.verticalCenter
-                color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
-                radius: Theme.radiusSmall
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "<"
-                    color: Theme.textPrimary
-                    font.pixelSize: Theme.fontNormal
-                    font.bold: true
-                    font.family: Theme.fontFamily
-                }
-
-                MouseArea {
-                    id: backMouse
-                    anchors.fill: parent
-                    anchors.margins: Theme.px(-3)
-                    onClicked: toplistPage.backClicked()
-                }
-            }
-
+            width: 40
+            height: 40
+            radius: 20
+            color: Theme.bgCard
+            anchors.horizontalCenter: parent.horizontalCenter
             Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "排行榜"
-                color: Theme.textPrimary
-                font.pixelSize: Theme.fontNormal
-                font.bold: true
+                anchors.centerIn: parent
+                text: toplistPage.loading ? "…" : "♛"
+                color: Theme.textTertiary
+                font.pixelSize: Theme.fontLarge
                 font.family: Theme.fontFamily
             }
         }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: toplistPage.loading ? "正在加载榜单..." : "暂无榜单数据"
+            color: Theme.textTertiary
+            font.pixelSize: Theme.fontSmall
+            font.family: Theme.fontFamily
+        }
     }
 
-    // 排行榜列表
     ListView {
         id: toplistList
         anchors.top: topBar.bottom
+        anchors.topMargin: 6
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
-        cacheBuffer: Theme.px(200)
+        cacheBuffer: 240
+        visible: toplistPage.toplists.length > 0
         model: toplistPage.toplists
+        spacing: 5
+
+        header: Item { width: 1; height: 2 }
+        footer: Item { width: 1; height: 8 }
 
         delegate: Rectangle {
-            width: toplistList.width
-            height: Theme.px(34)
-            color: index % 2 === 0 ? Theme.bgPrimary : Theme.bgCard
+            x: 8
+            width: toplistList.width - 16
+            height: 40
+            radius: 10
+            color: itemMouse.pressed ? Theme.bgCardHover : Theme.bgCard
+            border.color: Theme.border
+            border.width: 1
 
             scale: itemMouse.pressed ? 0.98 : 1.0
-            Behavior on scale { NumberAnimation { duration: 60 } }
+            Behavior on scale { NumberAnimation { duration: 70 } }
 
             Row {
                 anchors.fill: parent
-                anchors.leftMargin: Theme.px(10)
-                anchors.rightMargin: Theme.px(10)
-                spacing: Theme.px(8)
+                anchors.leftMargin: 9
+                anchors.rightMargin: 9
+                spacing: 8
 
-                // 序号
-                Text {
+                // 排名徽标
+                Rectangle {
+                    width: 26
+                    height: 26
+                    radius: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: index + 1
-                    color: index < 3 ? Theme.primary : Theme.textTertiary
-                    font.pixelSize: Theme.fontSmall
-                    font.bold: index < 3
-                    font.family: Theme.fontFamily
-                    width: Theme.px(16)
-                    horizontalAlignment: Text.AlignHCenter
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: index < 3 ? Theme.primaryLight : Theme.bgTertiary }
+                        GradientStop { position: 1.0; color: index < 3 ? Theme.primaryDark : Theme.bgCardHover }
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        text: index + 1
+                        color: index < 3 ? "white" : Theme.textSecondary
+                        font.pixelSize: Theme.fontSmall
+                        font.bold: true
+                        font.family: Theme.fontFamily
+                    }
                 }
 
-                // 榜单信息
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - Theme.px(40)
-                    spacing: Theme.px(0)
+                    width: parent.width - 26 - 8 - 16
+                    spacing: 1
 
                     Text {
                         text: modelData.name
@@ -139,6 +137,7 @@ Rectangle {
                         font.family: Theme.fontFamily
                         elide: Text.ElideRight
                         width: parent.width
+                        maximumLineCount: 1
                     }
                     Text {
                         text: modelData.desc
@@ -147,15 +146,16 @@ Rectangle {
                         font.family: Theme.fontFamily
                         elide: Text.ElideRight
                         width: parent.width
+                        maximumLineCount: 1
                     }
                 }
 
-                // 箭头
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: ">"
+                    text: "›"
                     color: Theme.textTertiary
-                    font.pixelSize: Theme.fontNormal
+                    font.pixelSize: Theme.fontMedium
+                    font.family: Theme.fontFamily
                 }
             }
 

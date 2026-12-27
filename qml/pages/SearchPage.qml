@@ -7,30 +7,29 @@ Rectangle {
     width: Theme.screenWidth
     height: Theme.screenHeight
     color: Theme.bgPrimary
+    clip: true
 
     signal backClicked()
-    signal playSong(var song)
+    signal playSong(var song, var contextSongs)
 
     property var searchResults: []
     property string searchText: ""
     property bool searching: false
     property var searchHistory: []
+    property var hotKeywords: ["周杰伦", "晴天", "薛之谦", "林俊杰", "陈奕迅", "告五人"]
 
-    // 页面加载时从本地存储读取搜索历史
     Component.onCompleted: {
         ApiClient.getSearchHistory(function(d) {
-            if (d.code === 200 && d.history) {
+            if (d && d.code === 200 && d.history) {
                 searchPage.searchHistory = d.history
-                console.log("[search] 加载搜索历史:", d.history.length, "条")
             }
         }, null)
     }
 
-    // 虚拟键盘（bili风格，调用系统YInputPage）
     VirtualKeyboardInput {
         id: searchKeyboard
-        onAccepted: {
-            var kw = content.trim()
+        onAccepted: function(content) {
+            var kw = String(content || "").trim()
             if (kw.length > 0) {
                 searchInput.text = kw
                 doSearch()
@@ -38,127 +37,108 @@ Rectangle {
         }
     }
 
-    // 顶部搜索栏
+    // ── 顶部搜索栏 ──
     Rectangle {
         id: searchBar
         width: parent.width
-        height: Theme.titleBarHeight
-        color: Theme.bgSecondary
+        height: 36
+        color: Theme.bgPrimary
 
-        Rectangle {
-            width: parent.width
-            height: Theme.px(1)
-            anchors.bottom: parent.bottom
-            color: Theme.borderLight
-        }
-
-        Row {
+        Item {
             anchors.fill: parent
-            anchors.leftMargin: Theme.px(6)
-            anchors.rightMargin: Theme.px(6)
-            spacing: Theme.px(6)
+            anchors.leftMargin: 6
+            anchors.rightMargin: 8
 
-            // 返回按钮
+            // 返回
             Rectangle {
-                width: Theme.px(22)
-                height: Theme.px(22)
+                id: backBtn
+                width: 26
+                height: 26
+                radius: 13
+                anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
-                radius: Theme.radiusSmall
+                color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.35) : Theme.bgCard
 
                 Text {
                     anchors.centerIn: parent
-                    text: "<"
+                    text: "‹"
                     color: Theme.textPrimary
-                    font.pixelSize: Theme.fontNormal
+                    font.pixelSize: Theme.fontLarge
                     font.bold: true
                     font.family: Theme.fontFamily
+                    y: -1
                 }
-
                 MouseArea {
                     id: backMouse
                     anchors.fill: parent
-                    anchors.margins: Theme.px(-3)
+                    anchors.margins: -3
                     onClicked: searchPage.backClicked()
                 }
             }
 
-            // 搜索输入框（点击触发系统键盘）
+            // 搜索输入胶囊
             Rectangle {
-                width: parent.width - Theme.px(70)
-                height: Theme.px(22)
+                id: inputPill
+                anchors.left: backBtn.right
+                anchors.leftMargin: 6
+                anchors.right: searchBtn.left
+                anchors.rightMargin: 6
                 anchors.verticalCenter: parent.verticalCenter
-                color: Theme.bgInput
-                radius: Theme.radiusRound
-                border.color: inputMouse.pressed ? Theme.primary : "transparent"
-                border.width: inputMouse.pressed ? 1 : 0
+                height: 28
+                radius: 14
+                color: inputMouse.pressed ? Theme.bgCardHover : Theme.bgInput
+                border.color: inputMouse.pressed ? Theme.primary : Theme.border
+                border.width: 1
 
-                Behavior on border.color { ColorAnimation { duration: 100 } }
-
-                Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.px(10)
-                    anchors.rightMargin: Theme.px(8)
-                    spacing: Theme.px(6)
-
-                    // 搜索图标（Canvas 放大镜，避免 emoji 渲染不可靠）
-                    Canvas {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.px(13)
-                        height: Theme.px(13)
-                        opacity: 0.55
-                        onPaint: {
-                            var ctx = getContext("2d")
-                            ctx.clearRect(0, 0, width, height)
-                            ctx.strokeStyle = Theme.textSecondary
-                            ctx.lineWidth = 1.3
-                            ctx.lineCap = "round"
-                            ctx.beginPath()
-                            ctx.arc(5.2, 5.2, 3.4, 0, Math.PI * 2)
-                            ctx.stroke()
-                            ctx.beginPath()
-                            ctx.moveTo(7.8, 7.8)
-                            ctx.lineTo(11.4, 11.4)
-                            ctx.stroke()
-                        }
-                    }
-
-                    // 显示文本（假输入框）
-                    Text {
-                        id: displayText
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - Theme.px(20)
-                        text: searchInput.text.length > 0 ? searchInput.text : "搜索歌曲、歌手、歌单"
-                        color: searchInput.text.length > 0 ? Theme.textPrimary : Theme.textTertiary
-                        font.pixelSize: Theme.fontSmall
-                        font.family: Theme.fontFamily
-                        elide: Text.ElideRight
-                    }
+                Text {
+                    id: searchGlyph
+                    anchors.left: parent.left
+                    anchors.leftMargin: 9
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "⌕"
+                    color: searchInput.text.length > 0 ? Theme.primaryLight : Theme.textTertiary
+                    font.pixelSize: Theme.fontMedium
+                    font.family: Theme.fontFamily
                 }
 
-                // 清除按钮
+                Text {
+                    id: displayText
+                    anchors.left: searchGlyph.right
+                    anchors.leftMargin: 5
+                    anchors.right: clearBtn.left
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: searchInput.text.length > 0 ? searchInput.text : "搜索歌曲、歌手"
+                    color: searchInput.text.length > 0 ? Theme.textPrimary : Theme.textTertiary
+                    font.pixelSize: Theme.fontSmall
+                    font.family: Theme.fontFamily
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                }
+
                 Rectangle {
+                    id: clearBtn
                     visible: searchInput.text.length > 0
                     anchors.right: parent.right
-                    anchors.rightMargin: Theme.px(6)
+                    anchors.rightMargin: 7
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.px(16)
-                    height: Theme.px(16)
-                    radius: Theme.px(8)
-                    color: clearMouse.pressed ? Theme.withAlpha(Theme.textPrimary, 0.2) : Theme.withAlpha(Theme.textPrimary, 0.1)
+                    width: 16
+                    height: 16
+                    radius: 8
+                    color: clearMouse.pressed ? Theme.withAlpha(Theme.primary, 0.6) : Theme.bgCardHover
 
                     Text {
                         anchors.centerIn: parent
                         text: "×"
                         color: Theme.textSecondary
-                        font.pixelSize: Theme.fontSmall
+                        font.pixelSize: Theme.fontTiny
                         font.bold: true
+                        font.family: Theme.fontFamily
                     }
-
                     MouseArea {
                         id: clearMouse
                         anchors.fill: parent
-                        anchors.margins: Theme.px(-3)
+                        anchors.margins: -4
                         onClicked: {
                             searchInput.text = ""
                             searchPage.searchResults = []
@@ -166,13 +146,11 @@ Rectangle {
                     }
                 }
 
-                // 隐藏的 TextInput 仅用于存储文本
                 TextInput {
                     id: searchInput
                     visible: false
                 }
 
-                // 点击触发键盘
                 MouseArea {
                     id: inputMouse
                     anchors.fill: parent
@@ -182,229 +160,353 @@ Rectangle {
 
             // 搜索按钮
             Rectangle {
-                width: Theme.px(36)
-                height: Theme.px(22)
+                id: searchBtn
+                width: 46
+                height: 28
+                radius: 14
+                anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 color: searchMouse.pressed ? Theme.primaryDark : Theme.primary
-                radius: Theme.radiusRound
-
-                scale: searchMouse.pressed ? 0.93 : 1.0
+                scale: searchMouse.pressed ? 0.94 : 1.0
                 Behavior on scale { NumberAnimation { duration: 80 } }
 
                 Text {
                     anchors.centerIn: parent
                     text: "搜索"
-                    color: Theme.textOnPrimary
-                    font.pixelSize: Theme.fontTiny
-                    font.family: Theme.fontFamily
+                    color: "white"
+                    font.pixelSize: Theme.fontSmall
                     font.bold: true
+                    font.family: Theme.fontFamily
                 }
-
                 MouseArea {
                     id: searchMouse
                     anchors.fill: parent
-                    onClicked: if (searchInput.text.length > 0) doSearch()
+                    anchors.margins: -2
+                    onClicked: if (searchInput.text.trim().length > 0) doSearch()
                 }
             }
         }
     }
 
-    // 搜索历史（空状态时显示）
-    Column {
-        id: historyColumn
+    // ── 发现 / 历史（未搜索时）──
+    Flickable {
+        id: discoverFlick
         anchors.top: searchBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.margins: Theme.px(10)
-        spacing: Theme.px(8)
-        visible: !searchPage.searching && searchPage.searchResults.length === 0 && searchPage.searchHistory.length > 0
+        anchors.bottom: parent.bottom
+        contentWidth: width
+        contentHeight: discoverCol.height
+        clip: true
+        visible: !searchPage.searching && searchPage.searchResults.length === 0
+        boundsBehavior: Flickable.StopAtBounds
 
-        // 历史标题 + 清除按钮
-        Row {
+        Column {
+            id: discoverCol
             width: parent.width
-            spacing: Theme.px(4)
+            spacing: 8
 
-            Text {
-                text: "搜索历史"
-                color: Theme.textTertiary
-                font.pixelSize: Theme.fontTiny
-                font.family: Theme.fontFamily
-                font.bold: true
-                anchors.verticalCenter: parent.verticalCenter
-            }
+            // 热门搜索
+            Column {
+                width: parent.width
+                spacing: 6
 
-            Item { width: 1; height: 1 }
-
-            Text {
-                text: "清除"
-                color: Theme.primary
-                font.pixelSize: Theme.fontTiny
-                font.family: Theme.fontFamily
-                anchors.verticalCenter: parent.verticalCenter
-
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: Theme.px(-4)
-                    onClicked: {
-                        ApiClient.clearSearchHistory(function(d) {
-                            if (d.code === 200) searchPage.searchHistory = []
-                        })
+                Row {
+                    x: 10
+                    spacing: 6
+                    Rectangle {
+                        width: 3
+                        height: 11
+                        radius: 2
+                        color: Theme.primary
+                        anchors.verticalCenter: parent.verticalCenter
                     }
-                }
-            }
-        }
-
-        // 历史标签流
-        Flow {
-            width: parent.width
-            spacing: Theme.px(6)
-
-            Repeater {
-                model: searchPage.searchHistory
-
-                Rectangle {
-                    width: historyText.width + Theme.px(16)
-                    height: Theme.px(28)
-                    color: histMouse.pressed ? Theme.bgCardHover : Theme.bgCard
-                    radius: Theme.px(14)
-                    border.color: Theme.borderLight
-                    border.width: 0.5
-
                     Text {
-                        id: historyText
-                        anchors.centerIn: parent
-                        text: modelData
-                        color: Theme.textSecondary
+                        text: "热门搜索"
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontSmall
+                        font.bold: true
+                        font.family: Theme.fontFamily
+                    }
+                    Text {
+                        text: "点击快速搜索"
+                        color: Theme.textTertiary
                         font.pixelSize: Theme.fontTiny
                         font.family: Theme.fontFamily
-                        maximumLineCount: 1
+                        anchors.verticalCenter: parent.verticalCenter
                     }
+                }
 
-                    MouseArea {
-                        id: histMouse
-                        anchors.fill: parent
-                        onClicked: {
-                            searchInput.text = modelData
-                            doSearch()
+                Flow {
+                    x: 10
+                    width: parent.width - 20
+                    spacing: 6
+
+                    Repeater {
+                        model: searchPage.hotKeywords
+                        Rectangle {
+                            width: hotText.width + 18
+                            height: 26
+                            radius: 13
+                            color: hotMouse.pressed ? Theme.withAlpha(Theme.primary, 0.35) : Theme.bgCard
+                            border.color: Theme.border
+                            border.width: 1
+
+                            Text {
+                                id: hotText
+                                anchors.centerIn: parent
+                                text: index < 3 ? "# " + modelData : modelData
+                                color: index < 3 ? Theme.primaryLight : Theme.textSecondary
+                                font.pixelSize: Theme.fontTiny
+                                font.family: Theme.fontFamily
+                            }
+                            MouseArea {
+                                id: hotMouse
+                                anchors.fill: parent
+                                onClicked: {
+                                    searchInput.text = modelData
+                                    doSearch()
+                                }
+                            }
                         }
                     }
                 }
             }
+
+            // 搜索历史
+            Column {
+                width: parent.width
+                spacing: 6
+                visible: searchPage.searchHistory.length > 0
+
+                Row {
+                    x: 10
+                    width: parent.width - 20
+                    spacing: 6
+
+                    Rectangle {
+                        width: 3
+                        height: 11
+                        radius: 2
+                        color: Theme.primary
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        text: "搜索历史"
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontSmall
+                        font.bold: true
+                        font.family: Theme.fontFamily
+                    }
+                    Item { width: 1; height: 1 }
+                    Text {
+                        text: "清空"
+                        color: Theme.primaryLight
+                        font.pixelSize: Theme.fontTiny
+                        font.family: Theme.fontFamily
+                        anchors.verticalCenter: parent.verticalCenter
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -5
+                            onClicked: {
+                                ApiClient.clearSearchHistory(function(d) {
+                                    if (d && d.code === 200) searchPage.searchHistory = []
+                                })
+                            }
+                        }
+                    }
+                }
+
+                Flow {
+                    x: 10
+                    width: parent.width - 20
+                    spacing: 6
+
+                    Repeater {
+                        model: searchPage.searchHistory
+                        Rectangle {
+                            width: historyText.width + 18
+                            height: 26
+                            radius: 13
+                            color: histMouse.pressed ? Theme.bgCardHover : Theme.bgSecondary
+                            border.color: Theme.borderLight
+                            border.width: 1
+
+                            Text {
+                                id: historyText
+                                anchors.centerIn: parent
+                                text: modelData
+                                color: Theme.textSecondary
+                                font.pixelSize: Theme.fontTiny
+                                font.family: Theme.fontFamily
+                                maximumLineCount: 1
+                            }
+                            MouseArea {
+                                id: histMouse
+                                anchors.fill: parent
+                                onClicked: {
+                                    searchInput.text = modelData
+                                    doSearch()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 空状态提示
+            Item {
+                width: parent.width
+                height: 50
+                visible: searchPage.searchHistory.length === 0
+                Text {
+                    anchors.centerIn: parent
+                    text: "输入歌名、歌手，发现你想听的音乐"
+                    color: Theme.textTertiary
+                    font.pixelSize: Theme.fontTiny
+                    font.family: Theme.fontFamily
+                }
+            }
         }
     }
 
-    // 空状态提示
+    // 搜索中
     Text {
         anchors.centerIn: parent
-        text: searchPage.searching ? "搜索中..." : (searchPage.searchHistory.length > 0 ? "" : "输入关键词搜索")
+        anchors.verticalCenterOffset: 8
+        text: "正在搜索..."
         color: Theme.textTertiary
         font.pixelSize: Theme.fontSmall
         font.family: Theme.fontFamily
-        visible: !searchPage.searching && searchPage.searchResults.length === 0 && searchPage.searchHistory.length === 0 || searchPage.searching
+        visible: searchPage.searching
     }
 
-    // 搜索结果列表
+    // ── 搜索结果列表 ──
     ListView {
         id: resultList
         anchors.top: searchBar.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.topMargin: 2
         clip: true
         visible: searchPage.searchResults.length > 0
         model: searchPage.searchResults
-        cacheBuffer: Theme.px(200)
+        cacheBuffer: 240
+        spacing: 4
+
+        header: Item { width: 1; height: 2 }
 
         delegate: Rectangle {
-            width: parent.width
-            height: Theme.px(32)
-            color: index % 2 === 0 ? Theme.bgPrimary : Theme.bgCard
-
-            scale: itemMouse.pressed ? 0.98 : 1.0
-            Behavior on scale { NumberAnimation { duration: 60 } }
+            x: 8
+            width: resultList.width - 16
+            height: 42
+            radius: 10
+            color: itemMouse.pressed ? Theme.bgCardHover : Theme.bgCard
+            border.color: Theme.border
+            border.width: 1
 
             Row {
                 anchors.fill: parent
-                anchors.leftMargin: Theme.px(10)
-                anchors.rightMargin: Theme.px(10)
-                spacing: Theme.px(8)
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 8
 
-                Text {
+                // 封面
+                Rectangle {
+                    width: 30
+                    height: 30
+                    radius: 7
+                    clip: true
+                    color: Theme.bgTertiary
                     anchors.verticalCenter: parent.verticalCenter
-                    text: index + 1
-                    color: index < 3 ? Theme.primary : Theme.textTertiary
-                    font.pixelSize: Theme.fontTiny
-                    font.family: Theme.fontFamily
-                    font.bold: index < 3
-                    width: Theme.px(14)
-                    horizontalAlignment: Text.AlignHCenter
+
+                    Image {
+                        anchors.fill: parent
+                        source: modelData.cover || ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: true
+                        sourceSize.width: 60
+                        sourceSize.height: 60
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !modelData.cover
+                        text: index + 1
+                        color: index < 3 ? Theme.primaryLight : Theme.textTertiary
+                        font.pixelSize: Theme.fontTiny
+                        font.bold: true
+                        font.family: Theme.fontFamily
+                    }
                 }
 
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - Theme.px(54)
-                    spacing: Theme.px(0)
+                    width: parent.width - 30 - 8 - 28 - 8
+                    spacing: 1
 
                     Text {
-                        text: modelData.name
+                        text: modelData.name || ""
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fontSmall
                         font.family: Theme.fontFamily
                         elide: Text.ElideRight
                         width: parent.width
+                        maximumLineCount: 1
                     }
                     Text {
-                        text: modelData.artist
+                        text: (modelData.artist || "未知歌手") + (modelData.album ? " · " + modelData.album : "")
                         color: Theme.textTertiary
                         font.pixelSize: Theme.fontTiny
                         font.family: Theme.fontFamily
                         elide: Text.ElideRight
                         width: parent.width
+                        maximumLineCount: 1
                     }
                 }
 
                 Rectangle {
-                    width: Theme.px(26)
-                    height: Theme.px(26)
-                    radius: Theme.px(13)
-                    color: playMouse.pressed ? Theme.primaryDark : Theme.primary
+                    width: 26
+                    height: 26
+                    radius: 13
                     anchors.verticalCenter: parent.verticalCenter
+                    color: playMouse.pressed ? Theme.primaryDark : Theme.withAlpha(Theme.primary, 0.9)
 
                     Text {
                         anchors.centerIn: parent
                         text: "▶"
                         color: "white"
                         font.pixelSize: Theme.fontTiny
+                        font.family: Theme.fontFamily
                     }
-
                     MouseArea {
                         id: playMouse
                         anchors.fill: parent
-                        onClicked: searchPage.playSong(modelData)
+                        anchors.margins: -3
+                        onClicked: searchPage.playSong(modelData, searchPage.searchResults)
                     }
                 }
             }
 
             MouseArea {
                 id: itemMouse
-                // 放到内容层下面，让行内播放按钮自己接收点击（有按压反馈）；
-                // 点其它位置仍然整行播放。
                 z: -1
                 anchors.fill: parent
-                onClicked: searchPage.playSong(modelData)
+                onClicked: searchPage.playSong(modelData, searchPage.searchResults)
             }
         }
+
+        footer: Item { width: 1; height: 8 }
     }
 
     function addHistory(kw) {
         if (!kw) return
-        // 保存到本地持久化存储
         ApiClient.addSearchHistory(kw, function(d) {
-            if (d.code === 200 && d.history) {
-                searchPage.searchHistory = d.history
-            }
+            if (d && d.code === 200 && d.history) searchPage.searchHistory = d.history
         }, null)
     }
+
     function doSearch() {
         var kw = searchInput.text.trim()
         if (!kw) return
@@ -414,18 +516,20 @@ Rectangle {
         searchPage.searchResults = []
         ApiClient.search(kw, function(d) {
             searchPage.searching = false
-            if (d.code === 200 && d.result && d.result.songs) {
+            if (d && d.code === 200 && d.result && d.result.songs) {
                 var list = []
                 for (var i = 0; i < Math.min(d.result.songs.length, 30); i++) {
                     var s = d.result.songs[i]
                     var artists = []
                     if (s.ar) for (var j = 0; j < s.ar.length; j++) artists.push(s.ar[j].name)
+                    if (s.artists) for (var k = 0; k < s.artists.length; k++) artists.push(s.artists[k].name)
                     list.push({
                         id: s.id,
                         name: s.name,
                         artist: artists.join(" / "),
-                        album: s.al ? s.al.name : "",
-                        duration: s.dt || 0
+                        album: s.al ? s.al.name : (s.album ? s.album.name : ""),
+                        cover: s.al ? (s.al.picUrl || "") : (s.album ? (s.album.picUrl || "") : ""),
+                        duration: s.dt || s.duration || 0
                     })
                 }
                 searchPage.searchResults = list

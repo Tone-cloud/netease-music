@@ -26,8 +26,20 @@ Rectangle {
     property var recommendList: []
     property bool loadingRecommend: false
     property int tabIndex: 0
-    // 推荐歌单最后成功加载的日期（用于跨天自动刷新；插件常驻内存不会重建页面）
     property string lastRecommendDay: ""
+
+    // 顶部柔和品牌光晕
+    Rectangle {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 110
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#33C62F2F" }
+            GradientStop { position: 0.55; color: "#12C62F2F" }
+            GradientStop { position: 1.0; color: "#000C0D12" }
+        }
+    }
 
     function todayStr() {
         var d = new Date()
@@ -37,8 +49,6 @@ Rectangle {
     onVisibleChanged: {
         if (visible) {
             tabIndex = 0
-            // 重新进入首页：若跨天或列表为空则自动刷新推荐歌单，
-            // 避免词典笔插件常驻内存导致每天都显示旧列表
             if (homePage.recommendList.length === 0 || todayStr() !== homePage.lastRecommendDay) {
                 homePage.loadRecommend()
             }
@@ -52,90 +62,207 @@ Rectangle {
         return String(count)
     }
 
+    // ── 主内容（可纵向滚动）──
     Flickable {
         id: contentFlick
-        anchors {
-            top: parent.top
-            bottom: tabBar.top
-            left: parent.left
-            right: parent.right
-        }
-        anchors.margins: Theme.spacingMedium
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: tabBar.top
         contentWidth: width
         contentHeight: contentColumn.height
         clip: true
         flickableDirection: Flickable.VerticalFlick
+        boundsBehavior: Flickable.StopAtBounds
 
         Column {
             id: contentColumn
             width: parent.width
-            spacing: Theme.spacingSmall
+            padding: 0
+            spacing: 0
 
-            // ── 第一行：快捷入口 ──
-            Row {
+            // ── 顶部品牌栏 ──
+            Item {
                 width: parent.width
-                spacing: Theme.spacingSmall
-                Repeater {
-                    model: [
-                        { label: "每日推荐", action: "daily", icon: "日" },
-                        { label: "私人FM", action: "fm", icon: "FM" }
-                    ]
-                    QuickActionCard {
-                        width: (parent.width - Theme.spacingSmall) / 2
-                        height: Theme.px(44)
-                        icon: modelData.icon
-                        label: modelData.label
-                        gradFrom: modelData.action === "daily" ? Theme.gradientFrom : Theme.gradientDeep
-                        gradTo: modelData.action === "daily" ? Theme.gradientTo : Theme.primary
-                        onClicked: {
-                            if (modelData.action === "daily") homePage.openPlaylist("daily")
-                            else if (modelData.action === "fm") homePage.openPlaylist("fm")
+                height: 42
+
+                // 品牌 Logo
+                Rectangle {
+                    id: logoMark
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 30
+                    height: 30
+                    radius: 15
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Theme.primaryLight }
+                        GradientStop { position: 1.0; color: Theme.primaryDark }
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        text: "♪"
+                        color: "white"
+                        font.pixelSize: Theme.fontBody
+                        font.bold: true
+                        font.family: Theme.fontFamily
+                    }
+                }
+
+                Column {
+                    anchors.left: logoMark.right
+                    anchors.leftMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 0
+                    Text {
+                        text: "网易云音乐"
+                        color: Theme.textPrimary
+                        font.pixelSize: Theme.fontBody
+                        font.bold: true
+                        font.family: Theme.fontFamily
+                    }
+                    Text {
+                        text: "发现 · 听见好音乐"
+                        color: Theme.textTertiary
+                        font.pixelSize: Theme.fontTiny
+                        font.family: Theme.fontFamily
+                    }
+                }
+
+                // 用户胶囊
+                Rectangle {
+                    id: userPill
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(118, pillContent.width + 16)
+                    height: 26
+                    radius: 13
+                    color: userMouse.pressed ? Theme.bgCardHover : Theme.withAlpha(Theme.bgCard, 0.9)
+                    border.color: Theme.borderLight
+                    border.width: 1
+
+                    Row {
+                        id: pillContent
+                        anchors.centerIn: parent
+                        spacing: 5
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: homePage.isLoggedIn ? Theme.primary : Theme.bgTertiary
+                            anchors.verticalCenter: parent.verticalCenter
+                            Text {
+                                anchors.centerIn: parent
+                                text: homePage.isLoggedIn && homePage.userName.length > 0
+                                      ? homePage.userName.charAt(0) : "人"
+                                color: homePage.isLoggedIn ? "white" : Theme.textSecondary
+                                font.pixelSize: Theme.fontTiny
+                                font.bold: true
+                                font.family: Theme.fontFamily
+                            }
                         }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: homePage.isLoggedIn
+                                  ? (homePage.userName.length > 0 ? homePage.userName : "已登录")
+                                  : "未登录"
+                            color: homePage.isLoggedIn ? Theme.textPrimary : Theme.textSecondary
+                            font.pixelSize: Theme.fontTiny
+                            font.family: Theme.fontFamily
+                            elide: Text.ElideRight
+                            width: Math.min(78, implicitWidth)
+                        }
+                    }
+                    MouseArea {
+                        id: userMouse
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        onClicked: homePage.openUser()
                     }
                 }
             }
 
-            // ── 第二行：推荐歌单标题 ──
+            // ── 快捷入口 ──
             Row {
-                width: parent.width
-                spacing: Theme.px(6)
-                anchors.leftMargin: Theme.px(2)
-                Text {
-                    text: "推荐歌单"
-                    color: Theme.textPrimary
-                    font.pixelSize: Theme.fontNormal
-                    font.bold: true
-                    font.family: Theme.fontFamily
+                x: 10
+                width: parent.width - 20
+                spacing: 8
+
+                QuickActionCard {
+                    width: (parent.width - parent.spacing) / 2
+                    height: 44
+                    icon: "日"
+                    label: "每日推荐"
+                    subtitle: "为你精选"
+                    gradFrom: Theme.gradientWarmFrom
+                    gradTo: Theme.gradientWarmTo
+                    onClicked: homePage.openPlaylist("daily")
+                }
+                QuickActionCard {
+                    width: (parent.width - parent.spacing) / 2
+                    height: 44
+                    icon: "FM"
+                    label: "私人 FM"
+                    subtitle: "无限好歌"
+                    gradFrom: "#C24A5B"
+                    gradTo: "#7C1F35"
+                    onClicked: homePage.openPersonalFM()
+                }
+            }
+
+            // ── 推荐歌单标题栏 ──
+            Item {
+                x: 10
+                width: parent.width - 20
+                height: 26
+
+                Rectangle {
+                    width: 3
+                    height: 12
+                    radius: 2
+                    color: Theme.primary
                     anchors.verticalCenter: parent.verticalCenter
                 }
-                Item { width: 1 }
                 Text {
-                    width: Theme.px(52)
-                    horizontalAlignment: Text.AlignRight
-                    text: homePage.loadingRecommend ? "加载中..." : ""
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "推荐歌单"
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fontSmall
+                    font.bold: true
+                    font.family: Theme.fontFamily
+                }
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 68
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: homePage.loadingRecommend ? "加载中..." : "根据你的口味推荐"
                     color: Theme.textTertiary
                     font.pixelSize: Theme.fontTiny
                     font.family: Theme.fontFamily
-                    anchors.verticalCenter: parent.verticalCenter
                 }
+
                 Rectangle {
-                    width: Theme.px(24)
-                    height: Theme.px(24)
-                    radius: Theme.px(12)
-                    color: refreshMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : Theme.bgCard
-                    border.color: Theme.borderLight
-                    border.width: 0.5
+                    id: refreshBtn
+                    anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
+                    width: 24
+                    height: 24
+                    radius: 12
+                    color: refreshMouse.pressed ? Theme.withAlpha(Theme.primary, 0.35) : Theme.bgCard
+                    border.color: Theme.borderLight
+                    border.width: 1
+
                     Text {
                         id: refreshIcon
                         anchors.centerIn: parent
                         text: "↻"
-                        color: homePage.loadingRecommend ? Theme.primary : Theme.textSecondary
-                        font.pixelSize: Theme.fontNormal
+                        color: homePage.loadingRecommend ? Theme.primaryLight : Theme.textSecondary
+                        font.pixelSize: Theme.fontBody
                         font.bold: true
                         font.family: Theme.fontFamily
                         transformOrigin: Item.Center
-
                         NumberAnimation on rotation {
                             running: homePage.loadingRecommend
                             loops: Animation.Infinite
@@ -143,18 +270,11 @@ Rectangle {
                             to: 360
                             duration: 900
                         }
-
-                        Connections {
-                            target: homePage
-                            onLoadingRecommendChanged: {
-                                if (!homePage.loadingRecommend) refreshIcon.rotation = 0
-                            }
-                        }
                     }
                     MouseArea {
                         id: refreshMouse
                         anchors.fill: parent
-                        anchors.margins: Theme.px(-3)
+                        anchors.margins: -4
                         onClicked: homePage.loadRecommend(function(ok) {
                             homePage.showToast(ok ? "推荐内容已刷新" : "刷新失败，请检查网络后重试")
                         })
@@ -165,14 +285,17 @@ Rectangle {
             // ── 推荐歌单横向滚动 ──
             Flickable {
                 width: parent.width
-                height: Theme.px(96)
-                contentWidth: hRow.width
+                height: 96
+                contentWidth: hRow.width + 20
                 contentHeight: height
                 flickableDirection: Flickable.HorizontalFlick
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
                 Row {
                     id: hRow
-                    spacing: Theme.px(8)
+                    x: 10
+                    spacing: 8
                     Repeater {
                         model: homePage.recommendList
                         PlaylistCard {
@@ -183,69 +306,74 @@ Rectangle {
                             onClicked: if (modelData.id) homePage.openPlaylist(String(modelData.id))
                         }
                     }
-                    Text {
-                        text: homePage.recommendList.length === 0 && !homePage.loadingRecommend ? "暂无推荐" : ""
-                        color: Theme.textTertiary
-                        font.pixelSize: Theme.fontTiny
-                        font.family: Theme.fontFamily
-                        anchors.verticalCenter: parent.verticalCenter
+
+                    // 空状态
+                    Item {
+                        visible: homePage.recommendList.length === 0
+                        width: 300
+                        height: 96
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 280
+                            height: 72
+                            radius: 12
+                            color: Theme.bgCard
+                            border.color: Theme.border
+                            border.width: 1
+                            Text {
+                                anchors.centerIn: parent
+                                text: homePage.loadingRecommend ? "正在加载推荐歌单..." : "暂无推荐，点击右上角刷新试试"
+                                color: Theme.textTertiary
+                                font.pixelSize: Theme.fontSmall
+                                font.family: Theme.fontFamily
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    // ── 底部导航栏 ──
+    // ── 底部悬浮导航栏 ──
     Rectangle {
         id: tabBar
-        width: parent.width
-        height: Theme.tabBarHeight
-        color: Theme.bgSecondary
+        x: 8
+        width: parent.width - 16
+        height: 30
+        radius: 15
         anchors.bottom: parent.bottom
+        anchors.bottomMargin: 4
+        color: Theme.withAlpha(Theme.bgSecondary, 0.97)
+        border.color: Theme.border
+        border.width: 1
         z: 10
 
-        Rectangle {
-            width: parent.width
-            height: Theme.px(1)
-            anchors.top: parent.top
-            color: Theme.borderLight
-        }
-
         Row {
-            id: tabRow
-            width: parent.width - Theme.px(16)
             anchors.centerIn: parent
-            spacing: Theme.px(4)
+            spacing: 3
 
-            readonly property real exitButtonWidth: 24
-            readonly property real tabButtonWidth: (width - exitButtonWidth - spacing * 4) / 4
-
+            // 退出键
             Rectangle {
-                width: parent.exitButtonWidth
-                height: Theme.px(20)
-                radius: Theme.px(10)
-                color: exitMouseArea.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
-                border.color: Theme.withAlpha(Theme.primary, 0.25)
-                border.width: 1
-
+                width: 24
+                height: 24
+                radius: 12
+                anchors.verticalCenter: parent.verticalCenter
+                color: exitMouseArea.pressed ? Theme.withAlpha(Theme.primary, 0.4) : Theme.bgCard
                 scale: exitMouseArea.pressed ? 0.9 : 1.0
                 Behavior on scale { NumberAnimation { duration: 80 } }
 
-                // 退出键：真机 Canvas 渲染不可靠，改用必定可渲染的文本符号
                 Text {
                     anchors.centerIn: parent
                     text: "×"
                     color: exitMouseArea.pressed ? "white" : Theme.textSecondary
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.sp(15)
+                    font.pixelSize: Theme.fontBody
                     font.bold: true
-                    Behavior on color { ColorAnimation { duration: 80 } }
                 }
-
                 MouseArea {
                     id: exitMouseArea
                     anchors.fill: parent
-                    anchors.margins: Theme.px(-4)
+                    anchors.margins: -3
                     onClicked: homePage.backButtonClicked()
                 }
             }
@@ -257,10 +385,9 @@ Rectangle {
                     { label: "搜索", idx: 2 },
                     { label: "我的", idx: 3 }
                 ]
-
                 TabButton {
-                    width: tabRow.tabButtonWidth
-                    height: Theme.px(20)
+                    width: 58
+                    height: 24
                     selected: homePage.tabIndex === modelData.idx
                     text: modelData.label
                     onClicked: {
@@ -296,7 +423,5 @@ Rectangle {
         })
     }
 
-    Component.onCompleted: {
-        loadRecommend()
-    }
+    Component.onCompleted: loadRecommend()
 }

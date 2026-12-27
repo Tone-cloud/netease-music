@@ -7,6 +7,7 @@ Rectangle {
     width: Theme.screenWidth
     height: Theme.screenHeight
     color: Theme.bgPrimary
+    clip: true
 
     signal backClicked()
     signal openPlaylist(string id)
@@ -20,8 +21,9 @@ Rectangle {
     property var userLevel: null
     property var userPlaylists: []
     property bool loading: false
-    property bool offlineMode: false   // 离线模式：用户信息走本地缓存
-    property string loadedUid: ""      // 已加载过数据的用户，避免重复请求
+    property bool offlineMode: false
+    property string loadedUid: ""
+
     readonly property bool isLoggedIn: userPage.userInfo !== null
     readonly property string vipLabel: {
         var t = 0, lv = 0, redLv = 0, assoc = false
@@ -35,533 +37,641 @@ Rectangle {
             if (!t && userPage.userDetail.account) t = userPage.userDetail.account.vipType || 0
         }
         if (!t && userPage.userInfo) t = userPage.userInfo.vipType || 0
-        // vipType: 10/11 = 黑胶VIP，12 及以上才是黑胶SVIP
-        // （旧判断用 vipType>=11，会把只有黑胶VIP的账号误显示成黑胶SVIP）
         if (t >= 12) return "黑胶SVIP"
         if (t > 0 || lv > 0 || redLv > 0 || assoc) return "黑胶VIP"
         return ""
     }
     readonly property bool isVip: userPage.vipLabel.length > 0
+    readonly property int followsCount: userPage.userDetail && userPage.userDetail.profile ? (userPage.userDetail.profile.follows || 0) : 0
+    readonly property int followedsCount: userPage.userDetail && userPage.userDetail.profile ? (userPage.userDetail.profile.followeds || 0) : 0
+    readonly property int listenCount: userPage.userLevel ? (userPage.userLevel.listenSongs || 0) : 0
 
-    // ── 顶部栏 ──
+    // ══════════════════════════════════════════════
+    // 未登录：网易云红品牌欢迎页
+    // ══════════════════════════════════════════════
     Rectangle {
-        id: topBar
-        width: parent.width
-        height: Theme.titleBarHeight
-        color: Theme.bgSecondary
-
-        Rectangle {
-            width: parent.width
-            height: Theme.px(1)
-            anchors.bottom: parent.bottom
-            color: Theme.borderLight
+        anchors.fill: parent
+        visible: !userPage.isLoggedIn
+        z: 0
+        gradient: Gradient {
+            orientation: Gradient.Vertical
+            GradientStop { position: 0.0; color: "#D23C3C" }
+            GradientStop { position: 0.55; color: "#A72020" }
+            GradientStop { position: 1.0; color: "#651212" }
         }
 
-        Row {
-            anchors.fill: parent
-            anchors.leftMargin: Theme.px(6)
-            spacing: Theme.px(6)
+        // 背景装饰圆
+        Rectangle {
+            width: 190
+            height: 190
+            radius: 95
+            color: "#14FFFFFF"
+            anchors.right: parent.right
+            anchors.rightMargin: -70
+            anchors.top: parent.top
+            anchors.topMargin: -70
+        }
+        Rectangle {
+            width: 110
+            height: 110
+            radius: 55
+            color: "#12FFFFFF"
+            anchors.left: parent.left
+            anchors.leftMargin: -50
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: -40
+        }
+
+        TopBar {
+            z: 2
+            showBack: true
+            title: "我的"
+            titleColor: "white"
+            onBackClicked: userPage.backClicked()
+
+            // 覆盖顶部栏的分割线为半透明白
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: "#33FFFFFF"
+                z: -1
+            }
+        }
+
+        // 黑胶唱片品牌图标
+        Item {
+            id: heroDisc
+            x: 24
+            y: 62
+            width: 68
+            height: 68
 
             Rectangle {
-                width: Theme.px(22)
-                height: Theme.px(22)
-                anchors.verticalCenter: parent.verticalCenter
-                color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
-                radius: Theme.radiusSmall
-
+                anchors.fill: parent
+                radius: 34
+                color: "#F7F2F2"
+                border.color: "#40FFFFFF"
+                border.width: 3
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 56
+                height: 56
+                radius: 28
+                color: "#17171C"
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 44
+                height: 44
+                radius: 22
+                color: "transparent"
+                border.color: "#33FFFFFF"
+                border.width: 1
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 36
+                height: 36
+                radius: 18
+                color: "transparent"
+                border.color: "#26FFFFFF"
+                border.width: 1
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 24
+                height: 24
+                radius: 12
+                color: "#D23C3C"
                 Text {
                     anchors.centerIn: parent
-                    text: "<"
-                    color: Theme.textPrimary
-                    font.pixelSize: Theme.fontNormal
+                    text: "♪"
+                    color: "white"
+                    font.pixelSize: Theme.fontSmall
                     font.bold: true
                     font.family: Theme.fontFamily
                 }
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 4
+                height: 4
+                radius: 2
+                color: "#F7F2F2"
+            }
+        }
 
+        // 文字与登录按钮
+        Column {
+            x: 104
+            y: 52
+            width: 204
+            spacing: 4
+
+            Text {
+                text: "网易云音乐"
+                color: "white"
+                font.pixelSize: Theme.fontLarge
+                font.bold: true
+                font.family: Theme.fontFamily
+            }
+            Text {
+                text: "登录后同步歌单与每日推荐"
+                color: "#D9FFFFFF"
+                font.pixelSize: Theme.fontTiny
+                font.family: Theme.fontFamily
+            }
+
+            Rectangle {
+                id: loginBtn
+                width: 152
+                height: 32
+                radius: 16
+                color: loginMouse.pressed ? "#F2F2F2" : "white"
+                scale: loginMouse.pressed ? 0.96 : 1.0
+                Behavior on scale { NumberAnimation { duration: 80 } }
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "立即登录 / 注册"
+                    color: Theme.primaryDark
+                    font.pixelSize: Theme.fontBody
+                    font.bold: true
+                    font.family: Theme.fontFamily
+                }
                 MouseArea {
-                    id: backMouse
+                    id: loginMouse
                     anchors.fill: parent
-                    anchors.margins: Theme.px(-3)
-                    onClicked: userPage.backClicked()
+                    anchors.margins: -3
+                    onClicked: userPage.openLogin()
                 }
             }
 
             Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "个人中心"
-                color: Theme.textPrimary
-                font.pixelSize: Theme.fontNormal
-                font.bold: true
+                text: "支持扫码登录 · 短信验证码登录"
+                color: "#B8FFFFFF"
+                font.pixelSize: Theme.fontTiny
                 font.family: Theme.fontFamily
             }
+        }
 
-            // 离线模式徽标（顶栏右侧，进入即见当前状态）
-            Rectangle {
-                visible: userPage.offlineMode
-                width: offlineBadgeText.width + Theme.px(12)
-                height: Theme.px(16)
-                radius: Theme.px(8)
-                anchors.verticalCenter: parent.verticalCenter
-                color: Theme.warning
-
-                Text {
-                    id: offlineBadgeText
-                    anchors.centerIn: parent
-                    text: "离线模式 · 缓存数据"
-                    color: "white"
-                    font.pixelSize: Theme.fontTiny
-                    font.bold: true
-                    font.family: Theme.fontFamily
-                }
-            }
+        Text {
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 8
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "听见好时光 · 发现你的音乐世界"
+            color: "#80FFFFFF"
+            font.pixelSize: Theme.fontTiny
+            font.family: Theme.fontFamily
         }
     }
 
-    // ── 内容区（可滚动）──
+    // ══════════════════════════════════════════════
+    // 已登录：个人中心
+    // ══════════════════════════════════════════════
+    TopBar {
+        visible: userPage.isLoggedIn
+        title: "我的"
+        subtitle: userPage.offlineMode ? "离线模式 · 缓存数据" : "个人中心"
+        onBackClicked: userPage.backClicked()
+    }
+
     Flickable {
-        id: flick
-        anchors.top: topBar.bottom
-        anchors.bottom: parent.bottom
+        visible: userPage.isLoggedIn
+        anchors.top: parent.top
+        anchors.topMargin: Theme.titleBarHeight
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.bottom: parent.bottom
         contentWidth: width
-        contentHeight: contentCol.height
+        contentHeight: loggedCol.height
         clip: true
+        boundsBehavior: Flickable.StopAtBounds
 
         Column {
-            id: contentCol
-            width: parent.width
-            spacing: Theme.spacingMedium
-            padding: Theme.spacingMedium
+            id: loggedCol
+            x: 8
+            width: parent.width - 16
+            spacing: 8
+            topPadding: 6
+            bottomPadding: 10
 
-            // ── 未登录 ──
-            Column {
+            // ── 用户信息卡片 ──
+            Rectangle {
                 width: parent.width
-                spacing: Theme.spacingSmall
-                visible: !userPage.isLoggedIn
+                height: 80
+                radius: 14
+                color: Theme.bgCard
+                border.color: Theme.border
+                border.width: 1
+                clip: true
+
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: "#2B171B" }
+                    GradientStop { position: 0.45; color: "#1A1B23" }
+                    GradientStop { position: 1.0; color: "#181A22" }
+                }
 
                 Rectangle {
-                    width: 40
-                    height: 40
-                    radius: 20
-                    color: Theme.bgTertiary
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 110
+                    height: 110
+                    radius: 55
+                    color: "#16FFFFFF"
+                    anchors.right: parent.right
+                    anchors.rightMargin: -36
+                    anchors.top: parent.top
+                    anchors.topMargin: -36
+                }
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: "?"
-                        color: Theme.textTertiary
-                        font.pixelSize: Theme.fontLarge
-                        font.bold: true
-                        font.family: Theme.fontFamily
+                Row {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 10
+
+                    // 头像
+                    Rectangle {
+                        width: 50
+                        height: 50
+                        radius: 25
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.bgTertiary
+                        border.color: Theme.primary
+                        border.width: 2
+                        clip: true
+
+                        Image {
+                            id: avatarImage
+                            anchors.fill: parent
+                            source: userPage.userInfo ? (userPage.userInfo.avatarUrl || userPage.userInfo.avatarImgUrl || "") : ""
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            cache: true
+                            sourceSize.width: 100
+                            sourceSize.height: 100
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            text: userPage.userInfo && userPage.userInfo.nickname ? userPage.userInfo.nickname.charAt(0) : "U"
+                            color: Theme.textSecondary
+                            font.pixelSize: Theme.fontMedium
+                            font.bold: true
+                            font.family: Theme.fontFamily
+                            visible: !avatarImage.status || avatarImage.status === Image.Error
+                        }
                     }
-                }
 
-                Text {
-                    text: "未登录"
-                    color: Theme.textPrimary
-                    font.pixelSize: Theme.fontNormal
-                    font.bold: true
-                    font.family: Theme.fontFamily
-                    anchors.horizontalCenter: parent.horizontalCenter
-                }
-
-                // 主入口：插件内扫码 / 短信登录
-                Rectangle {
-                    width: parent.width
-                    height: 30
-                    radius: 15
-                    color: loginMouse.pressed ? Theme.primaryDark : Theme.primary
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "扫码 / 短信登录"
-                        color: "white"
-                        font.pixelSize: Theme.fontBody
-                        font.bold: true
-                        font.family: Theme.fontFamily
-                    }
-                    MouseArea {
-                        id: loginMouse
-                        anchors.fill: parent
-                        onClicked: userPage.openLogin()
-                    }
-                }
-
-                Text {
-                    width: parent.width
-                    text: "扫码：手机网易云音乐 App 扫一扫；短信：验证码登录。也可电脑浏览器访问 http://词典笔IP:8667/verify.html 粘贴 MUSIC_U"
-                    color: Theme.textTertiary
-                    font.pixelSize: Theme.fontTiny
-                    font.family: Theme.fontFamily
-                    wrapMode: Text.Wrap
-                    lineHeight: 1.15
-                }
-            }
-
-            // ── 已登录 ──
-            Column {
-                width: parent.width
-                spacing: Theme.spacingMedium
-                visible: userPage.isLoggedIn
-
-                // ══ 用户信息卡片 ══
-                Rectangle {
-                    width: parent.width
-                    height: Theme.px(96)
-                    color: Theme.bgCard
-                    radius: Theme.radiusLarge
-                    border.color: Theme.borderLight
-                    border.width: 0.5
-
+                    // 昵称 / 徽标 / 签名 / 统计
                     Column {
-                        anchors.fill: parent
-                        anchors.margins: Theme.px(10)
+                        width: parent.width - 60
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
 
                         Row {
                             width: parent.width
-                            spacing: Theme.px(10)
+                            spacing: 5
 
-                            // 头像
-                            Rectangle {
-                                width: Theme.px(48)
-                                height: Theme.px(48)
-                                radius: Theme.px(24)
-                                clip: true
-                                color: Theme.bgTertiary
+                            Text {
+                                width: parent.width
+                                       - (levelBadge.visible ? levelBadge.width + 5 : 0)
+                                       - (vipBadge.visible ? vipBadge.width + 5 : 0)
+                                text: userPage.userInfo ? userPage.userInfo.nickname : ""
+                                color: Theme.textPrimary
+                                font.pixelSize: Theme.fontBody
+                                font.bold: true
+                                font.family: Theme.fontFamily
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
                                 anchors.verticalCenter: parent.verticalCenter
+                            }
 
-                                Image {
-                                    id: avatarImage
-                                    anchors.fill: parent
-                                    source: userPage.userInfo ? (userPage.userInfo.avatarUrl || userPage.userInfo.avatarImgUrl || "") : ""
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    cache: true
-                                    sourceSize.width: Theme.px(96)
-                                    sourceSize.height: Theme.px(96)
-                                }
-
+                            Rectangle {
+                                id: levelBadge
+                                visible: userPage.userLevel && userPage.userLevel.level > 0
+                                width: levelText.width + 10
+                                height: 15
+                                radius: 7
+                                color: Theme.redSoft
+                                border.color: Theme.redLine
+                                border.width: 1
+                                anchors.verticalCenter: parent.verticalCenter
                                 Text {
+                                    id: levelText
                                     anchors.centerIn: parent
-                                    text: userPage.userInfo && userPage.userInfo.nickname ? userPage.userInfo.nickname.charAt(0) : "U"
-                                    color: Theme.textSecondary
-                                    font.pixelSize: Theme.fontMedium
-                                    font.bold: true
+                                    text: "Lv." + (userPage.userLevel ? userPage.userLevel.level : 0)
+                                    color: Theme.primaryLight
+                                    font.pixelSize: Theme.fontTiny
                                     font.family: Theme.fontFamily
-                                    visible: !avatarImage.status || avatarImage.status === Image.Error
+                                    font.bold: true
                                 }
                             }
 
-                            // 昵称 + 等级 + VIP
-                            Column {
-                                width: parent.width - Theme.px(58)
-                                spacing: Theme.px(3)
+                            Rectangle {
+                                id: vipBadge
+                                visible: userPage.isVip
+                                width: vipText.width + 10
+                                height: 15
+                                radius: 7
+                                color: "#3A2E16"
+                                border.color: Theme.gold
+                                border.width: 1
                                 anchors.verticalCenter: parent.verticalCenter
-
-                                // 昵称行
-                                Row {
-                                    width: parent.width
-                                    spacing: Theme.px(6)
-
-                                    Text {
-                                        width: parent.width
-                                            - (levelBadge.visible ? levelBadge.width + 6 : 0)
-                                            - (vipBadge.visible ? vipBadge.width + 6 : 0)
-                                        text: userPage.userInfo ? userPage.userInfo.nickname : ""
-                                        color: Theme.textPrimary
-                                        font.pixelSize: Theme.fontNormal
-                                        font.bold: true
-                                        font.family: Theme.fontFamily
-                                        elide: Text.ElideRight
-                                        maximumLineCount: 1
-                                    }
-
-                                    // 等级标签
-                                    Rectangle {
-                                        id: levelBadge
-                                        visible: userPage.userLevel && userPage.userLevel.level
-                                        width: levelText.width + Theme.px(10)
-                                        height: Theme.px(14)
-                                        radius: Theme.px(7)
-                                        color: Theme.withAlpha(Theme.primary, 0.15)
-                                        anchors.verticalCenter: parent.verticalCenter
-
-                                        Text {
-                                            id: levelText
-                                            anchors.centerIn: parent
-                                            text: "Lv." + (userPage.userLevel ? userPage.userLevel.level : 0)
-                                            color: Theme.primary
-                                            font.pixelSize: Theme.fontTiny
-                                            font.family: Theme.fontFamily
-                                            font.bold: true
-                                        }
-                                    }
-
-                                    // VIP 标签
-                                    Rectangle {
-                                        id: vipBadge
-                                        visible: userPage.isVip
-                                        width: vipText.width + Theme.px(10)
-                                        height: Theme.px(14)
-                                        radius: Theme.px(7)
-                                        color: "#D4AF37"
-                                        anchors.verticalCenter: parent.verticalCenter
-
-                                        Text {
-                                            id: vipText
-                                            anchors.centerIn: parent
-                                            text: userPage.vipLabel
-                                            color: "white"
-                                            font.pixelSize: Theme.fontTiny
-                                            font.family: Theme.fontFamily
-                                            font.bold: true
-                                        }
-                                    }
-                                }
-
-                                // 签名
                                 Text {
-                                    text: userPage.userDetail && userPage.userDetail.profile ? (userPage.userDetail.profile.signature || "这个人很懒，什么都没写") : "加载中..."
-                                    color: Theme.textSecondary
+                                    id: vipText
+                                    anchors.centerIn: parent
+                                    text: userPage.vipLabel
+                                    color: Theme.gold
                                     font.pixelSize: Theme.fontTiny
                                     font.family: Theme.fontFamily
-                                    elide: Text.ElideRight
-                                    width: parent.width
-                                    maximumLineCount: 1
-                                }
-
-                                // 数据统计：关注 / 粉丝 / 累计听歌
-                                Row {
-                                    width: parent.width
-                                    spacing: Theme.px(4)
-
-                                    Text {
-                                        width: parent.width / 3
-                                        text: "关注 " + (userPage.userDetail && userPage.userDetail.profile ? userPage.userDetail.profile.follows : 0)
-                                        color: Theme.textTertiary
-                                        font.pixelSize: Theme.fontTiny
-                                        font.family: Theme.fontFamily
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        width: parent.width / 3
-                                        text: "粉丝 " + (userPage.userDetail && userPage.userDetail.profile ? userPage.userDetail.profile.followeds : 0)
-                                        color: Theme.textTertiary
-                                        font.pixelSize: Theme.fontTiny
-                                        font.family: Theme.fontFamily
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        width: parent.width / 3
-                                        text: "听歌 " + (userPage.userLevel && userPage.userLevel.listenSongs ? userPage.userLevel.listenSongs : 0) + "首"
-                                        color: Theme.textTertiary
-                                        font.pixelSize: Theme.fontTiny
-                                        font.family: Theme.fontFamily
-                                        elide: Text.ElideRight
-                                    }
-                                }
-
-                                // VIP 状态
-                                Text {
-                                    text: userPage.isVip ? "已开通「" + userPage.vipLabel + "」· 会员专享曲库/无损音质" : "未开通会员"
-                                    color: userPage.isVip ? "#D4AF37" : Theme.textTertiary
-                                    font.pixelSize: Theme.fontTiny
-                                    font.family: Theme.fontFamily
-                                    elide: Text.ElideRight
-                                    width: parent.width
+                                    font.bold: true
                                 }
                             }
                         }
-                    }
-                }
 
-                // ══ 功能入口 ══
-                Repeater {
-                    model: [
-                        { label: "本地音乐", action: "local", icon: "♪" },
-                        { label: "退出登录", action: "logout", icon: "↩" }
-                    ]
-
-                    Rectangle {
-                        width: parent.width
-                        height: Theme.px(28)
-                        color: Theme.bgCard
-                        radius: Theme.radiusMedium
-                        border.color: Theme.borderLight
-                        border.width: 0.5
-
-                        Behavior on scale { NumberAnimation { duration: 80 } }
+                        Text {
+                            text: userPage.userDetail && userPage.userDetail.profile
+                                  ? (userPage.userDetail.profile.signature || "这个人很懒，什么都没写")
+                                  : "加载中..."
+                            color: Theme.textSecondary
+                            font.pixelSize: Theme.fontTiny
+                            font.family: Theme.fontFamily
+                            elide: Text.ElideRight
+                            width: parent.width
+                            maximumLineCount: 1
+                        }
 
                         Row {
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.px(10)
-                            anchors.rightMargin: Theme.px(10)
-                            spacing: Theme.px(8)
+                            width: parent.width
+                            spacing: 8
 
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.icon
-                                color: Theme.primary
-                                font.pixelSize: Theme.fontSmall
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.label
-                                color: modelData.action === "logout" ? Theme.error : Theme.textPrimary
-                                font.pixelSize: Theme.fontSmall
+                                text: "关注 " + userPage.followsCount
+                                color: Theme.textTertiary
+                                font.pixelSize: Theme.fontTiny
                                 font.family: Theme.fontFamily
                             }
-
-                            Item { width: 1 }
-
                             Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: ">"
+                                text: "粉丝 " + userPage.followedsCount
                                 color: Theme.textTertiary
-                                font.pixelSize: Theme.fontNormal
+                                font.pixelSize: Theme.fontTiny
+                                font.family: Theme.fontFamily
                             }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            onPressedChanged: parent.scale = pressed ? 0.98 : 1.0
-                            onClicked: {
-                                if (modelData.action === "local") userPage.openLocal()
-                                else if (modelData.action === "logout") userPage.logout()
+                            Text {
+                                text: "听歌 " + userPage.listenCount + " 首"
+                                color: Theme.textTertiary
+                                font.pixelSize: Theme.fontTiny
+                                font.family: Theme.fontFamily
                             }
                         }
                     }
                 }
+            }
 
-                // ══ 离线模式开关（开启后用户信息走本地缓存，联网后自动更新）══
+            // ── 快捷操作 ──
+            Row {
+                width: parent.width
+                spacing: 8
+
+                // 本地音乐
                 Rectangle {
-                    width: parent.width
-                    height: Theme.px(28)
-                    color: Theme.bgCard
-                    radius: Theme.radiusMedium
-                    border.color: userPage.offlineMode ? Theme.warning : Theme.borderLight
-                    border.width: userPage.offlineMode ? 1 : 0.5
-
-                    Behavior on scale { NumberAnimation { duration: 80 } }
-
+                    width: (parent.width - 16) / 3
+                    height: 40
+                    radius: 12
+                    color: localMouse.pressed ? Theme.bgCardHover : Theme.bgCard
+                    border.color: Theme.border
+                    border.width: 1
                     Row {
-                        anchors.fill: parent
-                        anchors.leftMargin: Theme.px(10)
-                        anchors.rightMargin: Theme.px(10)
-                        spacing: Theme.px(8)
-
-                        // 图标徽标（纯文本，避免机型缺字形）
+                        anchors.centerIn: parent
+                        spacing: 5
                         Rectangle {
-                            width: Theme.px(20)
-                            height: Theme.px(20)
-                            radius: Theme.px(10)
+                            width: 22
+                            height: 22
+                            radius: 7
+                            color: Theme.withAlpha(Theme.primary, 0.2)
                             anchors.verticalCenter: parent.verticalCenter
-                            color: userPage.offlineMode ? Theme.warning : Theme.withAlpha(Theme.primary, 0.15)
+                            Text {
+                                anchors.centerIn: parent
+                                text: "♪"
+                                color: Theme.primaryLight
+                                font.pixelSize: Theme.fontSmall
+                                font.bold: true
+                                font.family: Theme.fontFamily
+                            }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "本地音乐"
+                            color: Theme.textPrimary
+                            font.pixelSize: Theme.fontTiny
+                            font.family: Theme.fontFamily
+                        }
+                    }
+                    MouseArea {
+                        id: localMouse
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        onClicked: userPage.openLocal()
+                    }
+                }
 
+                // 离线模式
+                Rectangle {
+                    width: (parent.width - 16) / 3
+                    height: 40
+                    radius: 12
+                    color: offMouse.pressed ? Theme.bgCardHover : Theme.bgCard
+                    border.color: userPage.offlineMode ? Theme.warning : Theme.border
+                    border.width: userPage.offlineMode ? 1.5 : 1
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 5
+                        Rectangle {
+                            width: 22
+                            height: 22
+                            radius: 7
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: userPage.offlineMode ? Theme.withAlpha(Theme.warning, 0.25)
+                                                        : Theme.withAlpha(Theme.primary, 0.2)
                             Text {
                                 anchors.centerIn: parent
                                 text: "离"
-                                color: "white"
+                                color: userPage.offlineMode ? Theme.warning : Theme.primaryLight
                                 font.pixelSize: Theme.fontTiny
                                 font.bold: true
                                 font.family: Theme.fontFamily
                             }
                         }
-
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "离线模式"
-                            color: Theme.textPrimary
-                            font.pixelSize: Theme.fontSmall
-                            font.family: Theme.fontFamily
-                        }
-
-                        Item { width: 1 }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: userPage.offlineMode ? "已开启 · 使用缓存，联网后自动更新" : "已关闭"
-                            color: userPage.offlineMode ? Theme.warning : Theme.textTertiary
+                            text: userPage.offlineMode ? "离线中" : "离线模式"
+                            color: userPage.offlineMode ? Theme.warning : Theme.textPrimary
                             font.pixelSize: Theme.fontTiny
                             font.family: Theme.fontFamily
-                            elide: Text.ElideRight
-                            width: Math.min(Theme.px(150), implicitWidth)
                         }
                     }
-
                     MouseArea {
+                        id: offMouse
                         anchors.fill: parent
-                        onPressedChanged: parent.scale = pressed ? 0.98 : 1.0
+                        anchors.margins: -2
                         onClicked: userPage.toggleOfflineMode(!userPage.offlineMode)
                     }
                 }
 
-                // ══ 我的歌单 ══
-                Column {
-                    width: parent.width
-                    spacing: Theme.spacingSmall
-
-                    Text {
-                        text: "我的歌单 (" + userPage.userPlaylists.length + ")"
-                        color: Theme.textPrimary
-                        font.pixelSize: Theme.fontSmall
-                        font.bold: true
-                        font.family: Theme.fontFamily
+                // 退出登录
+                Rectangle {
+                    width: (parent.width - 16) / 3
+                    height: 40
+                    radius: 12
+                    color: logoutMouse.pressed ? Theme.withAlpha(Theme.error, 0.25) : Theme.bgCard
+                    border.color: Theme.withAlpha(Theme.error, 0.35)
+                    border.width: 1
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 5
+                        Rectangle {
+                            width: 22
+                            height: 22
+                            radius: 7
+                            color: Theme.withAlpha(Theme.error, 0.16)
+                            anchors.verticalCenter: parent.verticalCenter
+                            Text {
+                                anchors.centerIn: parent
+                                text: "↩"
+                                color: Theme.error
+                                font.pixelSize: Theme.fontSmall
+                                font.bold: true
+                                font.family: Theme.fontFamily
+                            }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "退出登录"
+                            color: Theme.error
+                            font.pixelSize: Theme.fontTiny
+                            font.family: Theme.fontFamily
+                        }
                     }
+                    MouseArea {
+                        id: logoutMouse
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        onClicked: userPage.logout()
+                    }
+                }
+            }
 
-                    ListView {
+            // ── 我的歌单 ──
+            Item {
+                width: parent.width
+                height: 22
+                Rectangle {
+                    width: 3
+                    height: 12
+                    radius: 2
+                    color: Theme.primary
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "我的歌单"
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fontSmall
+                    font.bold: true
+                    font.family: Theme.fontFamily
+                }
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: userPage.userPlaylists.length + " 个"
+                    color: Theme.textTertiary
+                    font.pixelSize: Theme.fontTiny
+                    font.family: Theme.fontFamily
+                }
+            }
+
+            Column {
+                width: parent.width
+                spacing: 5
+
+                Repeater {
+                    model: userPage.userPlaylists
+                    Rectangle {
                         width: parent.width
-                        height: Math.min(userPage.userPlaylists.length * Theme.px(38), Theme.px(152))
-                        clip: true
-                        model: userPage.userPlaylists
-
-                        delegate: Rectangle {
-                            width: parent.width
-                            height: Theme.px(36)
-                            color: index % 2 === 0 ? Theme.bgCard : Theme.bgSecondary
-                            radius: Theme.radiusSmall
-
-                            Row {
-                                anchors.fill: parent
-                                anchors.margins: Theme.px(6)
-                                spacing: Theme.px(8)
-
-                                Rectangle {
-                                    width: Theme.px(24)
-                                    height: Theme.px(24)
-                                    radius: Theme.radiusSmall
-                                    clip: true
-                                    color: Theme.bgTertiary
-                                    anchors.verticalCenter: parent.verticalCenter
-
-                                    Image {
-                                        anchors.fill: parent
-                                        source: modelData.coverImgUrl || modelData.picUrl || ""
-                                        fillMode: Image.PreserveAspectCrop
-                                        asynchronous: true
-                                        cache: true
-                                        sourceSize.width: Theme.px(48)
-                                        sourceSize.height: Theme.px(48)
-                                    }
-                                }
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.name
-                                    color: Theme.textSecondary
-                                    font.pixelSize: Theme.fontTiny
-                                    font.family: Theme.fontFamily
-                                    elide: Text.ElideRight
-                                    width: parent.width - Theme.px(40)
+                        height: 38
+                        radius: 10
+                        color: plMouse.pressed ? Theme.bgCardHover : Theme.bgCard
+                        border.color: Theme.border
+                        border.width: 1
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 8
+                            Rectangle {
+                                width: 28
+                                height: 28
+                                radius: 7
+                                clip: true
+                                color: Theme.bgTertiary
+                                anchors.verticalCenter: parent.verticalCenter
+                                Image {
+                                    anchors.fill: parent
+                                    source: modelData.coverImgUrl || modelData.picUrl || ""
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: true
+                                    sourceSize.width: 56
+                                    sourceSize.height: 56
                                 }
                             }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: userPage.openPlaylist(modelData.id)
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 28 - 8 - 12
+                                text: modelData.name
+                                color: Theme.textSecondary
+                                font.pixelSize: Theme.fontSmall
+                                font.family: Theme.fontFamily
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
                             }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "›"
+                                color: Theme.textTertiary
+                                font.pixelSize: Theme.fontMedium
+                                font.family: Theme.fontFamily
+                            }
+                        }
+                        MouseArea {
+                            id: plMouse
+                            anchors.fill: parent
+                            onClicked: userPage.openPlaylist(modelData.id)
+                        }
+                    }
+                }
+
+                Item {
+                    visible: userPage.userPlaylists.length === 0
+                    width: parent.width
+                    height: 44
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 10
+                        color: Theme.bgCard
+                        border.color: Theme.border
+                        border.width: 1
+                        Text {
+                            anchors.centerIn: parent
+                            text: userPage.loading ? "正在加载歌单..." : "还没有歌单"
+                            color: Theme.textTertiary
+                            font.pixelSize: Theme.fontTiny
+                            font.family: Theme.fontFamily
                         }
                     }
                 }
@@ -569,12 +679,13 @@ Rectangle {
         }
     }
 
+    // ── 数据加载 ──
     function loadUserPlaylists() {
         if (!userPage.userInfo || !userPage.userInfo.userId) return
         userPage.loading = true
         ApiClient.userPlaylist(userPage.userInfo.userId, function(d) {
             userPage.loading = false
-            if (d.code === 200 && d.playlist) {
+            if (d && d.code === 200 && d.playlist) {
                 var list = []
                 for (var i = 0; i < Math.min(d.playlist.length, 20); i++) {
                     list.push({
@@ -592,15 +703,13 @@ Rectangle {
         if (!userPage.userInfo || !userPage.userInfo.userId) return
         var uid = userPage.userInfo.userId
         ApiClient.userDetail(uid, function(d) {
-            if (d.code === 200) userPage.userDetail = d
+            if (d && d.code === 200) userPage.userDetail = d
         }, function(e) { console.log("[user] detail error:", e) })
         ApiClient.userLevel(function(d) {
-            if (d.code === 200 && d.data) userPage.userLevel = d.data
+            if (d && d.code === 200 && d.data) userPage.userLevel = d.data
         }, function(e) { console.log("[user] level error:", e) })
     }
 
-    // 登录态可能晚于本页创建（启动时 /login/status 还没返回），
-    // 所以不能只在 Component.onCompleted 里加载一次。
     function ensureLoaded() {
         if (!userPage.userInfo || !userPage.userInfo.userId) return
         var uid = String(userPage.userInfo.userId)

@@ -9,7 +9,6 @@
 
 class QJSEngine;
 class NeteaseDownloads;
-class NeteaseLoginServer;
 
 // QML 侧的 `ApiClient`（取代旧版走本地 HTTP 的 QML singleton）。
 // 由 attach_engine() 通过 rootContext()->setContextProperty("ApiClient", api) 注入，
@@ -119,7 +118,6 @@ private:
     QJSEngine *m_engine = nullptr;
     NeteaseWeapi *m_weapi = nullptr;
     NeteaseDownloads *m_downloads = nullptr;
-    NeteaseLoginServer *m_login = nullptr;
     NeteaseOfflineStore m_offline;
     QString m_qrMode = QStringLiteral("eapi");
     bool m_started = false;

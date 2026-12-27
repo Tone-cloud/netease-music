@@ -19,7 +19,6 @@ SOURCES += \
     src/api/WeapiClient.cpp \
     src/app/LocalLibrary.cpp \
     src/app/NeteaseDownloads.cpp \
-    src/app/LoginServer.cpp \
     src/app/NeteaseApi.cpp \
     src/player/NeteasePlayer.cpp
 
@@ -30,7 +29,6 @@ HEADERS += \
     src/api/WeapiClient.h \
     src/app/LocalLibrary.h \
     src/app/NeteaseDownloads.h \
-    src/app/LoginServer.h \
     src/app/NeteaseApi.h \
     src/player/NeteasePlayer.h
 

@@ -5,7 +5,6 @@ import "components"
 
 Rectangle {
     id: root
-    // 仅适配 320×170（2 代词典笔）；不做双屏缩放
     width: Theme.screenWidth
     height: Theme.screenHeight
     color: Theme.bgPrimary
@@ -13,31 +12,25 @@ Rectangle {
 
     signal backButtonClicked()
 
-    // ── 常量 ──
-    // 插件管理器创建页面时会注入 pluginName（见 PluginManager.qml 的 show()），
-    // 这里声明出来避免 "Cannot assign to non-existent property" 警告。
+    // 插件管理器会注入 pluginName
     property string pluginName: ""
-    // ── 全局播放器 ──
-    // 自动续播统一放在这里：PlayerPage 在离开页面时会被销毁，
-    // 若由页面监听 finished，用户一边听歌一边翻其它页面就不会自动切歌。
-    // 注意只保留这一个 finished 监听，页面里不要再挂一份，否则会连跳两首。
+
+    // ── 全局播放器（只负责宿主系统播放器桥接；队列由本文件维护）──
     NeteasePlayer {
         id: player
-        // 用 callLater 把续播推迟到本轮 finished 信号分发之后：
-        // PlayerPage 的 onFinished 还要先给「上一首」提交听歌记录，
-        // 若在这里同步切歌，记录会被当成新歌的 0 秒播放而丢弃。
+        onSourceChanged: root.handleSourceChanged()
         onFinished: Qt.callLater(root.handleTrackFinished)
-        onErrorOccurred: function(msg) { root.showToast("播放错误: " + msg) }
+        onErrorOccurred: function(msg) { root.handlePlayerError(msg) }
     }
 
-    // ── 页面路由（参考 BiliPocket：独立 Loader + visible 控制）──
+    // ── 页面路由 ──
     property string currentPage: "home"
     property var pageStack: []
     property bool _animating: false
     property bool loginCheckInProgress: false
     property var pageStateCache: ({})
 
-    // 页面参数（通过 root 属性传递）
+    // ── 全局数据 ──
     property string playlistId: ""
     property int playlistIdx: 0
     property var currentSong: null
@@ -45,18 +38,30 @@ Rectangle {
     property int currentIndex: -1
     property var userInfo: null
     property bool isLoggedIn: false
-    property bool offlineMode: false   // 离线模式（登录态走本地缓存，联网后自动更新）
-    property var globalPlayer: player   // 避免与子页面 player 属性命名冲突
-    property bool transferBusy: false
-    property real transferProgress: 0
-    property string transferLabel: ""
-    property string transferFileName: ""
+    property bool offlineMode: false
+    property var globalPlayer: player
     property string searchKeyword: ""
     property var downloadedIds: []
     property var downloadedPaths: ({})
     property var downloadedPathsByName: ({})
-    property bool localDownloading: false   // 单曲下载进行中（下载回调自行管理）
+    property bool transferBusy: false
+    property real transferProgress: 0
+    property string transferLabel: ""
+    property string transferFileName: ""
+    property bool localDownloading: false
 
+    // ── 播放状态（由本文件统一维护，PlayerPage 只负责展示）──
+    property string playState: "idle"        // idle | loading | playing | paused | error
+    property string playStatus: "选择一首歌开始播放"
+    property real playPosition: 0
+    property real playDuration: 0
+    property var lyricLines: []
+    property int lyricIndex: -1
+    property string currentLyricText: ""
+    property string nextLyricText: ""
+    property int lyricToken: 0
+
+    // ── 页面栈函数 ──
     function stackContains(page) {
         for (var i = 0; i < pageStack.length; ++i) {
             if (pageStack[i] && pageStack[i].page === page) return true
@@ -68,9 +73,7 @@ Rectangle {
         if (!page) return
         if (!pageStateCache[page]) pageStateCache[page] = {}
         var target = pageStateCache[page]
-        for (var key in state) {
-            target[key] = state[key]
-        }
+        for (var key in state) target[key] = state[key]
     }
 
     function capturePageState(page) {
@@ -79,9 +82,6 @@ Rectangle {
             state.playlistId = playlistId
             state.playlistIdx = playlistIdx
         }
-        // 播放页不用缓存：currentSong / playlist / currentIndex 是 root 上的全局属性，
-        // 离开页面不会丢。反而在 playSong() 里刚设置新歌后 navigateTo("player")
-        // 会走 restorePageState()，把旧歌恢复回来 —— 表现为「点了新歌还是放上一首」。
         return state
     }
 
@@ -90,6 +90,19 @@ Rectangle {
         if (page === "playlist") {
             if (state.playlistId !== undefined) playlistId = state.playlistId
             if (state.playlistIdx !== undefined) playlistIdx = state.playlistIdx
+        }
+    }
+
+    function captureProps(page) {
+        if (page === "playlist") return { id: playlistId, idx: playlistIdx }
+        return {}
+    }
+
+    function applyProps(page, props) {
+        if (!props) return
+        if (page === "playlist") {
+            playlistId = props.id || ""
+            playlistIdx = props.idx || 0
         }
     }
 
@@ -103,6 +116,12 @@ Rectangle {
         if (!props || Object.keys(props).length === 0) restorePageState(page)
         _animating = true
         currentPage = page
+        if (page === "playlist") {
+            Qt.callLater(function() {
+                if (playlistLoader.item && root.playlistId)
+                    playlistLoader.item.load(root.playlistId)
+            })
+        }
         pageTransition.restart()
         animGuardTimer.restart()
     }
@@ -132,20 +151,7 @@ Rectangle {
         }
     }
 
-    function captureProps(page) {
-        if (page === "playlist") return { id: playlistId, idx: playlistIdx }
-        return {}
-    }
-
-    function applyProps(page, props) {
-        if (!props) return
-        if (page === "playlist") {
-            playlistId = props.id || ""
-            playlistIdx = props.idx || 0
-        }
-    }
-
-    // ── 页面切换动画（参考 BiliPocket）──
+    // ── 页面容器（统一转场动画）──
     Item {
         id: pageContainer
         anchors.fill: parent
@@ -156,13 +162,12 @@ Rectangle {
             id: pageTransition
             ScriptAction { script: { pageContainer.opacity = 1; pageTranslate.x = 12 } }
             ParallelAnimation {
-                NumberAnimation { target: pageContainer; property: "opacity"; from: 0.96; to: 1; duration: 150; easing.type: Easing.OutQuad }
-                NumberAnimation { target: pageTranslate; property: "x"; from: 12; to: 0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { target: pageContainer; property: "opacity"; from: 0.94; to: 1; duration: 140; easing.type: Easing.OutQuad }
+                NumberAnimation { target: pageTranslate; property: "x"; from: 12; to: 0; duration: 140; easing.type: Easing.OutCubic }
             }
             onFinished: root._animating = false
         }
 
-        // 保险丝：真机动画完成信号偶发丢失时，兜底清除导航锁，避免点击被静默吞掉
         Timer {
             id: animGuardTimer
             interval: 400
@@ -173,8 +178,8 @@ Rectangle {
             id: pageTransitionBack
             ScriptAction { script: { pageContainer.opacity = 1; pageTranslate.x = -12 } }
             ParallelAnimation {
-                NumberAnimation { target: pageContainer; property: "opacity"; from: 0.96; to: 1; duration: 150; easing.type: Easing.OutQuad }
-                NumberAnimation { target: pageTranslate; property: "x"; from: -12; to: 0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { target: pageContainer; property: "opacity"; from: 0.94; to: 1; duration: 140; easing.type: Easing.OutQuad }
+                NumberAnimation { target: pageTranslate; property: "x"; from: -12; to: 0; duration: 140; easing.type: Easing.OutCubic }
             }
             onFinished: root._animating = false
         }
@@ -198,26 +203,28 @@ Rectangle {
                     onOpenToplist: function(idx) { root.navigateTo("toplist") }
                     onOpenLocal: root.navigateTo("local")
                     onOpenPersonalFM: root.openPersonalFM()
-                                        onPlaySong: function(song) { root.playSong(song) }
+                    onPlaySong: function(song) { root.playSong(song) }
                 }
             }
         }
 
         // ── 搜索页 ──
         Loader {
+            id: searchLoader
             active: currentPage === "search" || root.stackContains("search")
             visible: currentPage === "search"
             anchors.fill: parent
             sourceComponent: Component {
                 Pages.SearchPage {
                     onBackClicked: root.goBack()
-                    onPlaySong: function(song) { root.playSong(song) }
+                    onPlaySong: function(song, contextSongs) { root.playSong(song, contextSongs) }
                 }
             }
         }
 
         // ── 歌单页 ──
         Loader {
+            id: playlistLoader
             active: currentPage === "playlist" || root.stackContains("playlist")
             visible: currentPage === "playlist"
             anchors.fill: parent
@@ -227,21 +234,14 @@ Rectangle {
                     onBackClicked: root.goBack()
                     onPlaySong: function(song, contextSongs) { root.playSong(song, contextSongs) }
                     onPlayAll: function(songs) { root.playAll(songs) }
-                    // 修复：每次 playlistId 变化时重新加载（不仅是第一次）
-                    onPlaylistIdChanged: {
-                        var id = root.playlistId
-                        if (!id) return
-                        if (item) item.load(id)
-                    }
-                    onLoaded: function(item) {
-                        if (root.playlistId) item.load(root.playlistId)
-                    }
+                    onLoaded: function(item) { if (root.playlistId) item.load(root.playlistId) }
                 }
             }
         }
 
         // ── 排行榜页 ──
         Loader {
+            id: toplistLoader
             active: currentPage === "toplist" || root.stackContains("toplist")
             visible: currentPage === "toplist"
             anchors.fill: parent
@@ -254,7 +254,7 @@ Rectangle {
             }
         }
 
-        // ── 播放器页 ──
+        // ── 播放页 ──
         Loader {
             id: playerLoader
             active: currentPage === "player"
@@ -262,28 +262,31 @@ Rectangle {
             anchors.fill: parent
             sourceComponent: Component {
                 Pages.PlayerPage {
-                    id: playerPage
                     player: root.globalPlayer
                     currentSong: root.currentSong
                     playlist: root.playlist
                     currentIndex: root.currentIndex
+                    playState: root.playState
+                    statusMessage: root.playStatus
+                    positionMs: root.playPosition
+                    durationMs: root.playDuration
+                    currentLyric: root.currentLyricText
+                    nextLyric: root.nextLyricText
+                    hasLyrics: root.lyricLines.length > 0
                     onBackClicked: root.goBack()
-                    onPrevSong: {
-                        if (playerPage.playState === "playing") playerPage.autoPlayNext = true
-                        root.playPrev()
-                    }
-                    onNextSong: {
-                        // 正在播放时按下一首，切过去后继续播放
-                        if (playerPage.playState === "playing") playerPage.autoPlayNext = true
-                        root.playNext()
-                    }
+                    onPrevClicked: root.playPrev(false)
+                    onNextClicked: root.playNext(false)
+                    onPlayPauseClicked: root.togglePlayPause()
+                    onReplayClicked: root.playCurrent()
                     onDownloadRequested: function(song, withLyrics) { root.downloadSong(song, withLyrics) }
+                    onQueueIndexClicked: function(index) { root.playIndex(index) }
                 }
             }
         }
 
         // ── 用户页 ──
         Loader {
+            id: userLoader
             active: currentPage === "user" || root.stackContains("user")
             visible: currentPage === "user"
             anchors.fill: parent
@@ -301,7 +304,6 @@ Rectangle {
                             root.isLoggedIn = false
                             root.userInfo = null
                             root.showToast("已退出登录")
-                            root.goBack()
                         })
                     }
                 }
@@ -310,18 +312,16 @@ Rectangle {
 
         // ── 本地音乐页 ──
         Loader {
+            id: localLoader
             active: currentPage === "local" || root.stackContains("local")
             visible: currentPage === "local"
             anchors.fill: parent
             sourceComponent: Component {
                 Pages.LocalMusicPage {
-                    player: root.globalPlayer   // 离线时用插件直接扫描本地目录
+                    player: root.globalPlayer
                     onBackClicked: root.goBack()
-                    onPlayLocal: function(file) {
-                        root.globalPlayer.play(file.path)
-                        root.showToast("正在播放: " + file.name)
-                    }
-                    onLoaded: function(item) { /* 页面自动刷新 */ }
+                    onPlayLocal: function(file, contextSongs) { root.playLocal(file, contextSongs) }
+                    onLoaded: function(item) { }
                 }
             }
         }
@@ -345,9 +345,15 @@ Rectangle {
         }
     }
 
-    // ── 启动进程内后端 ──
-    // v2.0.0：后端随插件 .so 在进程内运行（attach_engine 已把 ApiClient 注入 QML 上下文），
-    // 不再拉起/重启外部 Go server，也不需要 baseUrl。
+    Connections {
+        target: root
+        function onPlaylistIdChanged() {
+            if (playlistLoader.item && root.currentPage === "playlist" && root.playlistId)
+                playlistLoader.item.load(root.playlistId)
+        }
+    }
+
+    // ── 启动后端 ──
     function startBackend() {
         ApiClient.ping(function(ok) {
             if (!ok) {
@@ -386,7 +392,6 @@ Rectangle {
                 root.downloadedIds = ids
                 root.downloadedPaths = paths
                 root.downloadedPathsByName = pathsByName
-                console.log("[download] 已加载", ids.length, "首已下载歌曲")
             }
         }, function(e) { console.log("[download] 加载已下载列表失败:", e) })
     }
@@ -396,19 +401,14 @@ Rectangle {
         loginCheckInProgress = true
         ApiClient.loginStatus(function(d) {
             loginCheckInProgress = false
-            if (d.code === 200 && d.profile) {
+            if (d && d.code === 200 && d.profile) {
                 isLoggedIn = true
                 userInfo = d.profile
-                offlineMode = !!d.offline   // server 侧已标记来自缓存
-                console.log("[login] 登录成功" + (offlineMode ? "（离线缓存）" : "") + "，开始签到...")
-                // 离线时跳过签到（上游不可达会白等超时）
+                offlineMode = !!d.offline
                 if (!offlineMode) autoSignin()
-                // 已下载列表是本地数据，不依赖登录；统一在 server 就绪时加载，
-                // 这样未登录时点已下载的歌也不会被误判成「未下载」。
             } else {
                 isLoggedIn = false
                 userInfo = null
-                console.log("[login] 未登录 code:", d.code)
             }
         }, function(e) {
             loginCheckInProgress = false
@@ -416,136 +416,351 @@ Rectangle {
         })
     }
 
-    // 切换离线模式：开启后用户信息（登录态/详情/等级/歌单）走本地缓存，
-    // 联网后切回正常模式即自动更新缓存
     function setOfflineMode(on) {
         ApiClient.setOfflineMode(on, function(d) {
             if (d && d.code === 200) {
                 root.offlineMode = !!d.offline
-                root.showToast(root.offlineMode ? "已开启离线模式（使用缓存数据）" : "已关闭离线模式")
+                root.showToast(root.offlineMode ? "已开启离线模式" : "已关闭离线模式")
                 checkLogin()
             } else {
                 root.showToast("设置失败")
             }
-        }, function(e) {
-            root.showToast("设置离线模式失败: " + e)
-        })
+        }, function(e) { root.showToast("设置离线模式失败: " + e) })
     }
 
-    function localPathForSong(song) {
-        if (!song) return ""
-        return root.downloadedPaths[String(song.id)] || root.downloadedPathsByName[String(song.name || "").trim().toLowerCase()] || ""
-    }
-
-    // 自动签到（每天一次，+3经验）
     property string lastSigninDate: ""
     function autoSignin() {
         var now = new Date()
-        var today = now.getFullYear() + "-" + (now.getMonth()+1) + "-" + now.getDate()
-        if (lastSigninDate === today) {
-            console.log("[signin] 今天已签到，跳过")
-            return
-        }
+        var today = now.getFullYear() + "-" + (now.getMonth() + 1) + "-" + now.getDate()
+        if (lastSigninDate === today) return
         lastSigninDate = today
-        console.log("[signin] 开始签到...")
         ApiClient.dailySignin(function(d) {
-            if (d.code === 200) {
-                console.log("[signin] 签到成功 +3经验")
-                root.showToast("签到成功 +3经验")
-            } else {
-                console.log("[signin] 签到结果 code:", d.code, "msg:", d.msg || d.message || "")
-            }
-        }, function(e) {
-            console.log("[signin] 签到失败:", e)
-        })
+            if (d && d.code === 200) root.showToast("签到成功 +3经验")
+        }, function(e) {})
     }
 
-    // ── 私人 FM ──
     function openPersonalFM() {
         root.navigateTo("playlist", { id: "fm" })
     }
 
-    // ── 播放控制 ──
-    function playSong(song, contextSongs) {
-        if (!song || !song.id) return
-        if (contextSongs && contextSongs.length > 0) playlist = contextSongs
-        song.localPath = root.localPathForSong(song)
-        song.downloaded = song.localPath !== ""
-        currentSong = song
-        var exists = -1
-        for (var i2 = 0; i2 < playlist.length; i2++) {
-            if (playlist[i2].id == song.id) { exists = i2; break }
-        }
-        if (exists >= 0) {
-            currentIndex = exists
-            playlist[exists].localPath = song.localPath
-            playlist[exists].downloaded = song.downloaded
-        }
-        else { playlist.push(song); currentIndex = playlist.length - 1 }
-        navigateTo("player")
+    // ══════════════════════════════════════════════
+    // 播放队列（插件歌单顺序，完全由插件控制）
+    // ══════════════════════════════════════════════
+
+    function localPathForSong(song) {
+        if (!song) return ""
+        if (song.localPath && song.localPath !== "") return song.localPath
+        if (song.isLocal) return ""
+        return root.downloadedPaths[String(song.id)]
+                || root.downloadedPathsByName[String(song.name || "").trim().toLowerCase()]
+                || ""
     }
 
+    function ensureSongPath(song) {
+        if (!song) return ""
+        var p = localPathForSong(song)
+        song.localPath = p
+        song.downloaded = p !== ""
+        return p
+    }
+
+    function findSongIndex(song) {
+        if (!song) return -1
+        for (var i = 0; i < playlist.length; i++) {
+            var s = playlist[i]
+            if (!s) continue
+            if (song.id !== undefined && song.id !== null && String(s.id) === String(song.id)
+                    && (song.isLocal !== true || s.isLocal === true)) return i
+            if (song.isLocal === true && s.localPath && s.localPath === song.path) return i
+        }
+        return -1
+    }
+
+    // 按队列顺序查找下一首/上一首已下载歌曲；wrap=true 时循环
+    function findPlayable(from, step, wrap) {
+        var n = playlist.length
+        if (n === 0) return -1
+        for (var c = 1; c <= n; c++) {
+            var idx = from + step * c
+            if (wrap) idx = ((idx % n) + n) % n
+            else if (idx < 0 || idx >= n) return -1
+            var s = playlist[idx]
+            if (!s) continue
+            if (ensureSongPath(s) !== "") return idx
+        }
+        return -1
+    }
+
+    function startPlayback() {
+        if (!currentSong) return
+        var path = ensureSongPath(currentSong)
+        if (path === "") {
+            root.playState = "idle"
+            root.playStatus = "未下载，请先下载歌曲"
+            root.showToast("请先下载歌曲")
+            return
+        }
+        loadLyrics(currentSong)
+        root.playPosition = 0
+        root.playDuration = 0
+        root.playState = "loading"
+        root.playStatus = "正在打开歌曲..."
+        player.play(path)
+    }
+
+    function playCurrent() {
+        if (!currentSong) {
+            root.showToast("还没有选择歌曲")
+            return
+        }
+        startPlayback()
+    }
+
+    // 播放列表中的某一首：队列 = contextSongs（插件列表），并立即按列表顺序播放
+    function playSong(song, contextSongs) {
+        if (!song) return
+        if (contextSongs && contextSongs.length > 0) playlist = contextSongs.slice(0)
+        var idx = findSongIndex(song)
+        if (idx < 0) {
+            var q = playlist.slice(0)
+            q.push(song)
+            playlist = q
+            idx = q.length - 1
+        }
+        currentIndex = idx
+        currentSong = playlist[idx]
+        ensureSongPath(currentSong)
+        navigateTo("player")
+        startPlayback()
+    }
+
+    // 播放全部：按歌单顺序从第一首已下载歌曲开始
     function playAll(songs) {
         if (!songs || songs.length === 0) return
-        playlist = songs
-        currentIndex = 0
-        currentSong = songs[0]
-        navigateTo("player")
-    }
-
-    function playNext() {
-        if (playlist.length === 0) return
-        currentIndex = (currentIndex + 1) % playlist.length
-        var s = playlist[currentIndex]
-        s.localPath = root.localPathForSong(s)
-        s.downloaded = s.localPath !== ""
-        currentSong = s
-    }
-
-    // 自动续播：按歌单顺序找下一首「已下载」的歌；找到返回 true
-    function playNextDownloaded() {
-        if (playlist.length === 0) return false
-        for (var idx = currentIndex + 1; idx < playlist.length; idx++) {
-            var s = playlist[idx]
-            var p = root.localPathForSong(s)
-            if (p && p !== "") {
-                s.localPath = p
-                s.downloaded = true
-                currentIndex = idx
-                currentSong = s
-                return true
-            }
+        playlist = songs.slice(0)
+        var start = findPlayable(-1, 1, false)
+        if (start < 0) {
+            currentIndex = 0
+            currentSong = playlist[0]
+            navigateTo("player")
+            root.playState = "idle"
+            root.playStatus = "歌单还没有已下载歌曲，请先下载"
+            root.showToast("请先下载歌曲")
+            return
         }
-        return false
+        currentIndex = start
+        currentSong = playlist[start]
+        navigateTo("player")
+        startPlayback()
     }
 
-    function playPrev() {
-        if (playlist.length === 0) return
-        currentIndex = (currentIndex - 1 + playlist.length) % playlist.length
-        var s = playlist[currentIndex]
-        s.localPath = root.localPathForSong(s)
-        s.downloaded = s.localPath !== ""
-        currentSong = s
+    function playIndex(idx) {
+        if (idx < 0 || idx >= playlist.length) return
+        currentIndex = idx
+        currentSong = playlist[idx]
+        startPlayback()
     }
 
-    // 播放结束：按歌单顺序续播下一首「已下载」的歌曲。
-    // 放在根对象上统一处理，这样用户离开播放页去翻歌单时也能继续连播。
-    function handleTrackFinished() {
+    function playNext(auto) {
         if (playlist.length === 0) return
-        if (playNextDownloaded()) {
-            var s = currentSong
-            if (s && s.localPath) {
-                player.play(s.localPath)
+        var idx = findPlayable(currentIndex, 1, !auto)
+        if (idx < 0) {
+            if (auto) {
+                root.playState = "idle"
+                root.playStatus = "本歌单已播放完毕"
+                root.showToast("本歌单已播放完毕")
             } else {
-                showToast("下一首还未下载")
+                root.showToast("没有可播放的已下载歌曲")
             }
             return
         }
-        if (playerLoader.item)
-            playerLoader.item.setPlayState("idle", "本歌单已播放完毕")
-        showToast("本歌单已播放完毕")
+        playIndex(idx)
     }
 
+    function playPrev(auto) {
+        if (playlist.length === 0) return
+        var idx = findPlayable(currentIndex, -1, true)
+        if (idx < 0) {
+            root.showToast("没有可播放的已下载歌曲")
+            return
+        }
+        playIndex(idx)
+    }
+
+    function togglePlayPause() {
+        if (!currentSong) {
+            root.showToast("还没有选择歌曲")
+            return
+        }
+        if (root.playState === "playing") {
+            player.togglePause()
+            root.playState = "paused"
+            root.playStatus = "已暂停"
+        } else if (root.playState === "paused") {
+            player.togglePause()
+            root.playState = "playing"
+            root.playStatus = "正在播放"
+        } else {
+            startPlayback()
+        }
+    }
+
+    function handleSourceChanged() {
+        root.playState = "playing"
+        root.playStatus = "正在播放"
+    }
+
+    function handlePlayerError(msg) {
+        root.playState = "error"
+        root.playStatus = "播放错误: " + msg
+        root.showToast("播放错误: " + msg)
+    }
+
+    // 播放结束：严格按插件歌单顺序续播下一首已下载歌曲
+    function handleTrackFinished() {
+        if (playlist.length === 0) return
+        root.playPosition = 0
+        playNext(true)
+    }
+
+    // 本地音乐：队列 = 当前文件夹的本地歌曲列表
+    function playLocal(file, contextFiles) {
+        if (!file) return
+        var files = (contextFiles && contextFiles.length > 0) ? contextFiles : [file]
+        var q = []
+        for (var i = 0; i < files.length; i++) {
+            var f = files[i]
+            q.push({
+                id: "local:" + f.path,
+                name: f.name || "未知歌曲",
+                artist: f.artist || "本地音乐",
+                album: "",
+                cover: "",
+                localPath: f.path,
+                lrcPath: f.lrcPath || "",
+                downloaded: true,
+                isLocal: true
+            })
+        }
+        playlist = q
+        var idx = 0
+        for (var j = 0; j < q.length; j++) {
+            if (q[j].localPath === file.path) { idx = j; break }
+        }
+        currentIndex = idx
+        currentSong = q[idx]
+        navigateTo("player")
+        startPlayback()
+    }
+
+    // ── 播放进度轮询 & 歌词同步 ──
+    Timer {
+        id: playbackTimer
+        interval: 500
+        repeat: true
+        running: root.playState === "playing" || root.playState === "paused"
+        onTriggered: root.pollPlayback()
+    }
+
+    function pollPlayback() {
+        if (!root.currentSong) return
+        var st = player.hostPlayState()
+        if (st === 0 && root.playState === "paused") {
+            root.playState = "playing"
+            root.playStatus = "正在播放"
+        } else if (st === 1 && root.playState === "playing") {
+            root.playState = "paused"
+            root.playStatus = "已暂停"
+        }
+        if (st === 0 || st === 1) {
+            var pos = player.positionMs()
+            var dur = player.durationMs()
+            if (pos >= 0) root.playPosition = pos
+            if (dur > 0) root.playDuration = dur
+            root.updateLyricAt(pos)
+        }
+    }
+
+    // ── 歌词 ──
+    function loadLyrics(song) {
+        root.lyricToken += 1
+        var token = root.lyricToken
+        root.lyricLines = []
+        root.lyricIndex = -1
+        root.currentLyricText = ""
+        root.nextLyricText = ""
+        if (!song) return
+        var lrcPath = song.lrcPath || song.localLrcPath || ""
+        if ((!lrcPath || lrcPath === "") && song.localPath)
+            lrcPath = String(song.localPath).replace(/\.[^.\/\\]+$/, ".lrc")
+        if (lrcPath && lrcPath !== "") {
+            ApiClient.lyricFile(lrcPath, function(d) {
+                if (token !== root.lyricToken) return
+                if (d && d.code === 200 && d.lyric && d.lyric.length > 0) {
+                    root.applyLyrics(d.lyric)
+                } else if (song.id !== undefined && song.id !== null && !song.isLocal) {
+                    root.fetchOnlineLyrics(song, token)
+                }
+            }, function(e) {
+                if (token !== root.lyricToken) return
+                if (song.id !== undefined && song.id !== null && !song.isLocal)
+                    root.fetchOnlineLyrics(song, token)
+            })
+        } else if (song.id !== undefined && song.id !== null && !song.isLocal) {
+            root.fetchOnlineLyrics(song, token)
+        }
+    }
+
+    function fetchOnlineLyrics(song, token) {
+        ApiClient.lyric(song.id, function(d) {
+            if (token !== root.lyricToken) return
+            if (d && d.lrc && d.lrc.lyric) root.applyLyrics(d.lrc.lyric)
+        }, function(e) {})
+    }
+
+    function applyLyrics(raw) {
+        var out = []
+        var lines = String(raw || "").split("\n")
+        for (var i = 0; i < lines.length; i++) {
+            var line = lines[i].trim()
+            if (line.length === 0) continue
+            var m = line.match(/^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\](.*)$/)
+            if (!m) continue
+            var text = m[4].trim()
+            if (text.length === 0) continue
+            var ms = 0
+            if (m[3]) {
+                ms = parseInt(m[3], 10)
+                if (m[3].length === 1) ms *= 100
+                else if (m[3].length === 2) ms *= 10
+            }
+            var t = (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) * 1000 + ms
+            out.push({ time: t, text: text })
+        }
+        out.sort(function(a, b) { return a.time - b.time })
+        root.lyricLines = out
+        root.lyricIndex = -1
+        if (out.length > 0) root.updateLyricAt(root.playPosition)
+    }
+
+    function updateLyricAt(pos) {
+        if (root.lyricLines.length === 0) return
+        var idx = -1
+        for (var i = 0; i < root.lyricLines.length; i++) {
+            if (root.lyricLines[i].time <= pos + 150) idx = i
+            else break
+        }
+        root.lyricIndex = idx
+        if (idx < 0) {
+            root.currentLyricText = root.lyricLines[0].text
+            root.nextLyricText = root.lyricLines.length > 1 ? root.lyricLines[1].text : ""
+        } else {
+            root.currentLyricText = root.lyricLines[idx].text
+            root.nextLyricText = (idx + 1 < root.lyricLines.length) ? root.lyricLines[idx + 1].text : ""
+        }
+    }
+
+    // ── 下载 ──
     function downloadSong(song, includeLyrics) {
         if (!song) return
         transferBusy = true
@@ -554,7 +769,6 @@ Rectangle {
         transferFileName = song.name || ""
         localDownloading = true
         transferStatusTimer.restart()
-        // 下载歌曲时一律同时下载同名 .lrc 文件，与歌曲放在同一目录
         ApiClient.download(song.id, song.name, song.artist, true, function(d) {
             transferBusy = false
             transferProgress = 1
@@ -586,11 +800,15 @@ Rectangle {
                     break
                 }
             }
-            if (currentSong && currentSong.id == song.id) currentSong = song
+            if (currentSong && currentSong.id == song.id) {
+                currentSong.downloaded = ok
+                currentSong.localPath = song.localPath
+                currentSong.localLrcPath = song.localLrcPath
+            }
             var msg
-            if (!ok) msg = "下载失败: " + ((d && d.msg) || "")
-            else if (song && song.hasLrc) msg = "下载完成：歌曲 + 歌词（同目录同名）"
-            else msg = "下载完成（该歌曲暂无歌词）"
+            if (!ok) msg = "下载失败: " + ((d && (d.msg || d.message)) || "")
+            else if (song && song.hasLrc) msg = "下载完成：歌曲 + 歌词"
+            else msg = "下载完成（暂无歌词）"
             showToast(msg)
             transferStatusTimer.stop()
         }, function(e) {
@@ -607,7 +825,6 @@ Rectangle {
         ApiClient.transferStatus(function(d) {
             if (!d || !d.status) return
             var s = d.status
-            // 服务端空闲（含残留的 finished=false 状态）且本地无单曲下载 → 清除卡死的进度条
             if (!s.running && s.action === "") {
                 if (!root.localDownloading && root.transferBusy) {
                     root.transferBusy = false
@@ -616,7 +833,6 @@ Rectangle {
                 }
                 return
             }
-            // 只有真正在跑的任务才显示进度条，避免残留状态把底部栏盖住
             root.transferBusy = s.running === true
             root.transferProgress = Math.max(0, Math.min(1, (s.total && s.total > 0) ? s.done / s.total : (s.percent || 0) / 100))
             root.transferLabel = (s.action === "download" ? "下载中" : (s.action === "cache" ? "缓存中" : "处理中"))
@@ -642,46 +858,48 @@ Rectangle {
         onTriggered: root.pollTransferStatus()
     }
 
+    // ── 底部下载进度条（悬浮在底部导航上方，不遮挡点击）──
     Rectangle {
         id: transferProgressBar
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        // 抬高到底部导航栏上方，即使显示也绝不遮挡底部栏点击
-        anchors.bottomMargin: Theme.tabBarHeight
-        height: root.transferBusy ? Theme.px(28) : 0
+        anchors.bottomMargin: Theme.tabBarHeight + 6
+        height: root.transferBusy ? 22 : 0
         visible: root.transferBusy
-        color: Theme.bgSecondary
-        border.color: Theme.borderLight
+        color: Theme.withAlpha(Theme.bgSecondary, 0.96)
+        border.color: Theme.redLine
         border.width: 1
         clip: true
+        z: 20
 
         Rectangle {
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             width: parent.width * root.transferProgress
-            color: Theme.primary
-            opacity: 0.8
+            color: Theme.withAlpha(Theme.primary, 0.45)
         }
 
         Text {
             anchors.left: parent.left
-            anchors.leftMargin: Theme.px(10)
+            anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             text: root.transferLabel + (root.transferFileName ? (" · " + root.transferFileName) : "")
             color: Theme.textPrimary
-            font.pixelSize: Theme.fontSmall
+            font.pixelSize: Theme.fontTiny
             font.family: Theme.fontFamily
+            elide: Text.ElideRight
+            width: parent.width - 68
         }
 
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: Theme.px(10)
+            anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             text: Math.round(root.transferProgress * 100) + "%"
             color: Theme.textPrimary
-            font.pixelSize: Theme.fontSmall
+            font.pixelSize: Theme.fontTiny
             font.family: Theme.fontFamily
         }
     }
@@ -689,25 +907,38 @@ Rectangle {
     // ── Toast ──
     Rectangle {
         id: toast
-        anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: Theme.px(55)
-        width: toastText.implicitWidth + Theme.px(18); height: Theme.px(26)
-        color: "#cc000000"; radius: 13
-        border.color: Theme.withAlpha(Theme.primary, 0.4)
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottomMargin: 48
+        width: Math.min(parent.width - 24, toastText.implicitWidth + 24)
+        height: 26
+        radius: 13
+        color: "#E615161D"
+        border.color: Theme.withAlpha(Theme.primary, 0.55)
         border.width: 1
         visible: false
-        Text { id: toastText; anchors.centerIn: parent; color: "white"; font.pixelSize: Theme.fontSmall; font.family: Theme.fontFamily }
+
+        Text {
+            id: toastText
+            anchors.centerIn: parent
+            width: parent.width - 16
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            color: "white"
+            font.pixelSize: Theme.fontTiny
+            font.family: Theme.fontFamily
+        }
     }
     Timer { id: toastTimer; interval: 2000; onTriggered: toast.visible = false }
 
-    // ── 全局错误遮罩（bili风格）──
+    // ── 全局错误遮罩 ──
     property string globalError: ""
+    property var _errorRetryCallback: null
     function showError(msg, retryCallback) {
         root.globalError = msg
         root._errorRetryCallback = retryCallback || null
     }
     function clearError() { root.globalError = ""; root._errorRetryCallback = null }
-    property var _errorRetryCallback: null
 
     ErrorOverlay {
         anchors.fill: parent

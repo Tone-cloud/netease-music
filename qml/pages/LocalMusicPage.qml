@@ -7,18 +7,19 @@ Rectangle {
     width: Theme.screenWidth
     height: Theme.screenHeight
     color: Theme.bgPrimary
+    clip: true
 
     signal backClicked()
-    signal playLocal(var file)
+    signal playLocal(var file, var contextSongs)
     signal loaded(var item)
 
     property var files: []
-    property var groups: []        // 按歌单（目录）分组后的数据
-    property var expanded: ({})    // 哪些分组被展开（默认全部折叠）
-    property var rows: []          // 实际显示的列表（标题行 + 展开组内的歌曲）
+    property var groups: []
+    property var expanded: ({})
+    property var rows: []
     property bool loading: false
-    property bool offlineMode: false   // 服务不可用，走插件离线扫描
-    property var player: null          // C++ 插件（离线扫描用）
+    property bool offlineMode: false
+    property var player: null
     property string selectedPath: ""
 
     Component.onCompleted: {
@@ -26,155 +27,123 @@ Rectangle {
         localPage.refresh()
     }
 
-    // 顶部栏
-    Rectangle {
+    TopBar {
         id: topBar
-        width: parent.width
-        height: Theme.titleBarHeight
-        color: Theme.bgSecondary
-
-        Rectangle {
-            width: parent.width
-            height: Theme.px(1)
-            anchors.bottom: parent.bottom
-            color: Theme.borderLight
-        }
-
-        Row {
-            anchors.fill: parent
-            anchors.leftMargin: Theme.px(6)
-            anchors.rightMargin: Theme.px(6)
-            spacing: Theme.px(4)
-
-            Rectangle {
-                width: Theme.px(22)
-                height: Theme.px(22)
-                anchors.verticalCenter: parent.verticalCenter
-                color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
-                radius: Theme.radiusSmall
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "<"
-                    color: Theme.textPrimary
-                    font.pixelSize: Theme.fontNormal
-                    font.bold: true
-                    font.family: Theme.fontFamily
-                }
-
-                MouseArea {
-                    id: backMouse
-                    anchors.fill: parent
-                    anchors.margins: Theme.px(-3)
-                    onClicked: localPage.backClicked()
-                }
-            }
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "本地音乐"
-                color: Theme.textPrimary
-                font.pixelSize: Theme.fontNormal
-                font.bold: true
-                font.family: Theme.fontFamily
-            }
-
-            Item { width: 1 }
-
-            // 刷新按钮
-            Rectangle {
-                width: Theme.px(22)
-                height: Theme.px(22)
-                anchors.verticalCenter: parent.verticalCenter
-                color: refreshMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
-                radius: Theme.radiusSmall
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "↻"
-                    color: Theme.primary
-                    font.pixelSize: Theme.fontNormal
-                    font.bold: true
-                }
-
-                MouseArea {
-                    id: refreshMouse
-                    anchors.fill: parent
-                    anchors.margins: Theme.px(-3)
-                    onClicked: localPage.refresh()
-                }
-            }
-        }
+        title: "本地音乐"
+        subtitle: localPage.loading ? "扫描中..."
+                  : (localPage.offlineMode ? "离线模式 · " + localPage.files.length + " 首"
+                                           : "共 " + localPage.files.length + " 首")
+        actionText: "↻"
+        actionVisible: !localPage.loading
+        onBackClicked: localPage.backClicked()
+        onActionClicked: localPage.refresh()
     }
 
-    // 统计信息
+    // 离线提示条
     Rectangle {
-        id: statsBar
-        width: parent.width
-        height: Theme.px(20)
-        color: Theme.bgSecondary
-        anchors.top: topBar.bottom
-
+        id: offlineBanner
+        visible: localPage.offlineMode && localPage.files.length > 0
+        x: 8
+        y: 31
+        width: parent.width - 16
+        height: 18
+        radius: 9
+        color: Theme.withAlpha(Theme.warning, 0.16)
+        border.color: Theme.withAlpha(Theme.warning, 0.35)
+        border.width: 1
         Text {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.px(10)
-            text: localPage.loading ? "扫描中..."
-                  : (localPage.offlineMode ? "离线模式 · 共 " + localPage.files.length + " 首（未连接服务）"
-                                           : "共 " + localPage.files.length + " 首")
-            color: localPage.offlineMode ? Theme.warning : Theme.textTertiary
+            anchors.centerIn: parent
+            text: "离线模式 · 仅显示本地已下载歌曲"
+            color: Theme.warning
             font.pixelSize: Theme.fontTiny
             font.family: Theme.fontFamily
         }
     }
 
-    // 空状态
-    Text {
+    // ── 空状态 ──
+    Column {
         anchors.centerIn: parent
-        text: localPage.loading ? "扫描中..."
-              : (localPage.offlineMode ? "离线模式，未找到本地歌曲\n（若 .so 未更新则不支持离线扫描）"
-                                       : "暂无本地音乐\n下载的歌曲会显示在这里")
-        color: Theme.textTertiary
-        font.pixelSize: Theme.fontSmall
-        font.family: Theme.fontFamily
-        horizontalAlignment: Text.AlignHCenter
+        anchors.verticalCenterOffset: 6
+        spacing: 8
         visible: localPage.files.length === 0
+
+        Rectangle {
+            width: 44
+            height: 44
+            radius: 22
+            color: Theme.bgCard
+            border.color: Theme.border
+            border.width: 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            Text {
+                anchors.centerIn: parent
+                text: localPage.loading ? "…" : "♪"
+                color: Theme.textTertiary
+                font.pixelSize: Theme.fontLarge
+                font.family: Theme.fontFamily
+            }
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: localPage.loading ? "正在扫描本地音乐..."
+                  : (localPage.offlineMode ? "未找到本地歌曲" : "暂无本地音乐\n下载的歌曲会显示在这里")
+            horizontalAlignment: Text.AlignHCenter
+            color: Theme.textTertiary
+            font.pixelSize: Theme.fontSmall
+            font.family: Theme.fontFamily
+        }
     }
 
-    // 文件列表
+    // ── 列表 ──
     ListView {
         id: fileList
-        anchors.top: statsBar.bottom
+        anchors.top: offlineBanner.visible ? offlineBanner.bottom : topBar.bottom
+        anchors.topMargin: 4
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
-        cacheBuffer: Theme.px(200)
+        cacheBuffer: 240
         visible: localPage.files.length > 0
         model: localPage.rows
+        spacing: 4
+
+        header: Item { width: 1; height: 2 }
+        footer: Item { width: 1; height: 8 }
 
         delegate: Rectangle {
-            width: fileList.width
-            height: modelData.isHeader === true ? Theme.px(30) : Theme.px(34)
-            color: modelData.isHeader === true ? Theme.bgSecondary
-                                               : (index % 2 === 0 ? Theme.bgPrimary : Theme.bgCard)
+            id: rowItem
+            x: 8
+            width: fileList.width - 16
+            height: modelData.isHeader === true ? 30 : 36
+            radius: 10
+            color: modelData.isHeader === true
+                   ? Theme.bgSecondary
+                   : (fileMouse.pressed ? Theme.bgCardHover : Theme.bgCard)
+            border.color: modelData.isHeader === true ? Theme.borderLight : Theme.border
+            border.width: 1
 
-            scale: fileMouse.pressed ? 0.98 : 1.0
-            Behavior on scale { NumberAnimation { duration: 60 } }
-
-            // 歌单分组标题
+            // ── 歌单分组标题 ──
             Row {
                 visible: modelData.isHeader === true
                 anchors.fill: parent
-                anchors.leftMargin: Theme.px(10)
-                anchors.rightMargin: Theme.px(10)
-                spacing: Theme.px(6)
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                spacing: 6
 
-                Text {
+                Rectangle {
+                    width: 16
+                    height: 16
+                    radius: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: modelData.expanded === true ? "▾" : "▸"
-                    color: Theme.primary
-                    font.pixelSize: Theme.fontTiny
+                    color: Theme.withAlpha(Theme.primary, 0.18)
+                    Text {
+                        anchors.centerIn: parent
+                        text: modelData.expanded === true ? "▾" : "▸"
+                        color: Theme.primaryLight
+                        font.pixelSize: Theme.fontTiny
+                        font.family: Theme.fontFamily
+                    }
                 }
 
                 Text {
@@ -185,7 +154,7 @@ Rectangle {
                     font.bold: true
                     font.family: Theme.fontFamily
                     elide: Text.ElideRight
-                    width: parent.width - Theme.px(60)
+                    width: parent.width - 64
                 }
 
                 Text {
@@ -197,35 +166,37 @@ Rectangle {
                 }
             }
 
+            // ── 歌曲行 ──
             Row {
                 visible: modelData.isHeader !== true
                 anchors.fill: parent
-                anchors.leftMargin: Theme.px(10)
-                anchors.rightMargin: Theme.px(10)
-                spacing: Theme.px(8)
+                anchors.leftMargin: 8
+                anchors.rightMargin: 6
+                spacing: 8
 
-                // 音乐图标
                 Rectangle {
-                    width: Theme.px(24)
-                    height: Theme.px(24)
-                    radius: Theme.px(4)
-                    color: Theme.withAlpha(Theme.primary, 0.15)
+                    width: 26
+                    height: 26
+                    radius: 8
                     anchors.verticalCenter: parent.verticalCenter
-
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Theme.primary }
+                        GradientStop { position: 1.0; color: Theme.primaryDark }
+                    }
                     Text {
                         anchors.centerIn: parent
                         text: "♪"
-                        color: Theme.primary
+                        color: "white"
                         font.pixelSize: Theme.fontSmall
                         font.bold: true
+                        font.family: Theme.fontFamily
                     }
                 }
 
-                // 文件信息
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - Theme.px(74)
-                    spacing: Theme.px(0)
+                    width: parent.width - 26 - 8 - 28 - 6
+                    spacing: 0
 
                     Text {
                         text: modelData.name
@@ -234,47 +205,60 @@ Rectangle {
                         font.family: Theme.fontFamily
                         elide: Text.ElideRight
                         width: parent.width
+                        maximumLineCount: 1
                     }
                     Row {
-                        spacing: Theme.px(4)
+                        spacing: 4
                         Text {
-                            text: modelData.sizeStr + "  " + modelData.ext.toUpperCase()
+                            text: (modelData.artist ? modelData.artist + " · " : "")
+                                  + (modelData.sizeStr || "") + " " + (modelData.ext || "").toUpperCase()
                             color: Theme.textTertiary
                             font.pixelSize: Theme.fontTiny
                             font.family: Theme.fontFamily
+                            elide: Text.ElideRight
+                            width: Math.min(parent.parent.width - 22, implicitWidth)
                         }
-                        Text {
+                        Rectangle {
                             visible: modelData.lrc === true
-                            text: "词"
-                            color: Theme.primary
-                            font.pixelSize: Theme.fontTiny
-                            font.bold: true
-                            font.family: Theme.fontFamily
+                            width: 18
+                            height: 13
+                            radius: 4
+                            color: Theme.redSoft
+                            Text {
+                                anchors.centerIn: parent
+                                text: "词"
+                                color: Theme.primaryLight
+                                font.pixelSize: Theme.fontTiny
+                                font.bold: true
+                                font.family: Theme.fontFamily
+                            }
                         }
                     }
                 }
 
-                // 删除按钮（离线模式隐藏：删除走 server，离线不可用）
+                // 删除
                 Rectangle {
                     visible: !localPage.offlineMode
-                    width: Theme.px(28)
-                    height: Theme.px(28)
-                    radius: Theme.px(6)
-                    color: delMouse.pressed ? Theme.withAlpha(Theme.error, 0.3) : "transparent"
+                    width: 26
+                    height: 26
+                    radius: 13
                     anchors.verticalCenter: parent.verticalCenter
+                    color: delMouse.pressed ? Theme.withAlpha(Theme.error, 0.3) : "transparent"
+                    border.color: Theme.withAlpha(Theme.error, 0.35)
+                    border.width: 1
 
                     Text {
                         anchors.centerIn: parent
-                        text: "✕"
+                        text: "×"
                         color: Theme.error
-                        font.pixelSize: Theme.fontSmall
+                        font.pixelSize: Theme.fontBody
                         font.bold: true
+                        font.family: Theme.fontFamily
                     }
-
                     MouseArea {
                         id: delMouse
                         anchors.fill: parent
-                        anchors.margins: Theme.px(-3)
+                        anchors.margins: -3
                         onClicked: {
                             localPage.selectedPath = modelData.path
                             deleteConfirm.visible = true
@@ -285,93 +269,98 @@ Rectangle {
 
             MouseArea {
                 id: fileMouse
-                // 放在内容层下面：整行点击仍然生效，但删除按钮/分组标题的
-                // MouseArea 才能优先收到事件。原先它声明在最后且默认 z，
-                // 会盖住删除按钮，导致「删除」永远点不到。
                 z: -1
                 anchors.fill: parent
                 onClicked: {
                     if (modelData.isHeader === true) localPage.toggleGroup(modelData.folder)
-                    else localPage.playLocal(modelData)
+                    else localPage.playLocal(modelData, localPage.songsInFolder(modelData.folder))
                 }
             }
         }
     }
 
-    // 删除确认弹窗
+    // ── 删除确认弹窗 ──
     Rectangle {
         id: deleteConfirm
-        width: parent.width
-        height: parent.height
-        color: "#80000000"
+        anchors.fill: parent
+        color: Theme.bgOverlay
         visible: false
         z: 100
 
         Rectangle {
-            width: Theme.px(240)
-            height: Theme.px(80)
-            radius: Theme.px(8)
-            color: Theme.bgCard
+            width: 226
+            height: 108
+            radius: 16
+            color: Theme.bgSecondary
             anchors.centerIn: parent
             border.color: Theme.borderLight
             border.width: 1
-            // 必须高于外层的全屏 MouseArea，否则「删除/取消」点击会被背景吞掉
             z: 1
 
             Column {
                 anchors.fill: parent
-                anchors.margins: Theme.px(12)
-                spacing: Theme.px(10)
+                anchors.margins: 14
+                spacing: 8
 
                 Text {
-                    text: "确定删除这首歌曲？"
+                    text: "删除本地歌曲"
                     color: Theme.textPrimary
                     font.pixelSize: Theme.fontSmall
+                    font.bold: true
+                    font.family: Theme.fontFamily
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+                Text {
+                    text: "将从设备中移除这首歌曲文件，无法恢复"
+                    color: Theme.textTertiary
+                    font.pixelSize: Theme.fontTiny
                     font.family: Theme.fontFamily
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
 
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: Theme.px(16)
+                    spacing: 12
 
                     Rectangle {
-                        width: Theme.px(70)
-                        height: Theme.px(24)
-                        radius: Theme.px(4)
-                        color: Theme.bgTertiary
-
+                        width: 78
+                        height: 28
+                        radius: 14
+                        color: cancelMouse.pressed ? Theme.bgCardHover : Theme.bgCard
+                        border.color: Theme.borderLight
+                        border.width: 1
                         Text {
                             anchors.centerIn: parent
                             text: "取消"
                             color: Theme.textSecondary
-                            font.pixelSize: Theme.fontTiny
+                            font.pixelSize: Theme.fontSmall
                             font.family: Theme.fontFamily
                         }
-
                         MouseArea {
+                            id: cancelMouse
                             anchors.fill: parent
+                            anchors.margins: -2
                             onClicked: deleteConfirm.visible = false
                         }
                     }
 
                     Rectangle {
-                        width: Theme.px(70)
-                        height: Theme.px(24)
-                        radius: Theme.px(4)
-                        color: Theme.error
-
+                        width: 78
+                        height: 28
+                        radius: 14
+                        color: deleteMouse.pressed ? Theme.primaryDark : Theme.primary
                         Text {
                             anchors.centerIn: parent
                             text: "删除"
                             color: "white"
-                            font.pixelSize: Theme.fontTiny
+                            font.pixelSize: Theme.fontSmall
                             font.family: Theme.fontFamily
                             font.bold: true
                         }
-
                         MouseArea {
+                            id: deleteMouse
                             anchors.fill: parent
+                            anchors.margins: -2
                             onClicked: {
                                 deleteConfirm.visible = false
                                 localPage.deleteFile(localPage.selectedPath)
@@ -389,6 +378,20 @@ Rectangle {
     }
 
     // ── 函数 ──
+    function songsInFolder(folder) {
+        var out = []
+        var key = folder || ""
+        for (var i = 0; i < localPage.groups.length; i++) {
+            if (localPage.groups[i].key === key) {
+                for (var j = 0; j < localPage.groups[i].songs.length; j++) {
+                    out.push(localPage.groups[i].songs[j])
+                }
+                break
+            }
+        }
+        return out
+    }
+
     function refresh() {
         localPage.loading = true
         ApiClient.localList(function(d) {
@@ -399,19 +402,16 @@ Rectangle {
                 localPage.groups = localPage.buildGroups(d.files)
                 localPage.rows = localPage.buildRows()
             } else {
-                // HTTP 通了但接口报错（例如旧 server 不认这个路径）：同样走插件扫描
-                console.log("[local] /local/list 返回异常，切换到插件离线扫描")
+                console.log("[local] /local/list 返回异常，切换到插件扫描")
                 localPage.loadFromPlugin()
             }
         }, function(e) {
-            // server 不可用（离线/未启动）→ 插件直接扫描本地目录兜底
             localPage.loading = false
-            console.log("[local] 服务不可用，切换到插件离线扫描:", e)
+            console.log("[local] 服务不可用，切换到插件扫描:", e)
             localPage.loadFromPlugin()
         })
     }
 
-    // 离线兜底：不依赖 Go server 与网络，由 C++ 插件直接枚举本地音乐目录
     function loadFromPlugin() {
         var hasPluginScan = localPage.player && typeof localPage.player.scanLocalMusic === "function"
         if (!hasPluginScan) {
@@ -419,7 +419,6 @@ Rectangle {
             localPage.files = []
             localPage.groups = []
             localPage.rows = []
-            console.log("[local] 当前 .so 不支持离线扫描，请更新 libnetease_player.so")
             return
         }
         var files = []
@@ -436,7 +435,6 @@ Rectangle {
         localPage.rows = localPage.buildRows()
     }
 
-    // 分组标题：取目录最后一段；netease 根目录归为「单曲」
     function folderTitle(folder) {
         if (!folder || folder.length === 0) return "本地音乐"
         var parts = String(folder).split("/")
@@ -445,7 +443,6 @@ Rectangle {
         return last
     }
 
-    // 按目录（歌单）分组，组内按下载时记录的歌单顺序（index）排列
     function buildGroups(files) {
         var groups = ({})
         var order = []
@@ -468,7 +465,6 @@ Rectangle {
         for (var g = 0; g < order.length; g++) {
             var key2 = order[g]
             var arr = groups[key2]
-            // 有歌单顺序用顺序；老文件没有顺序则按下载时间（modTime）排
             arr.sort(function(a, b) {
                 var ka = (a.index && a.index > 0) ? a.index : (1000000 + (a.modTime || 0))
                 var kb = (b.index && b.index > 0) ? b.index : (1000000 + (b.modTime || 0))
@@ -480,7 +476,6 @@ Rectangle {
         return rows
     }
 
-    // 根据展开状态生成显示列表：默认只显示各歌单标题（折叠），点标题才展开
     function buildRows() {
         var rows = []
         for (var g = 0; g < localPage.groups.length; g++) {
@@ -498,7 +493,6 @@ Rectangle {
         return rows
     }
 
-    // 展开/折叠一个歌单分组
     function toggleGroup(key) {
         var next = ({})
         for (var k in localPage.expanded) next[k] = localPage.expanded[k]
@@ -509,7 +503,7 @@ Rectangle {
 
     function deleteFile(path) {
         ApiClient.localDelete(path, function(d) {
-            if (d.code === 200) {
+            if (d && d.code === 200) {
                 console.log("[local] 已删除:", path)
                 localPage.refresh()
             }

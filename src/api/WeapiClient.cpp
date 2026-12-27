@@ -9,6 +9,7 @@
 #include <QNetworkCookie>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRandomGenerator>
 #include <QSaveFile>
 #include <QTimer>
 #include <QUrl>
@@ -98,11 +99,70 @@ NeteaseWeapi::NeteaseWeapi(QObject *parent) : QObject(parent) {
     m_eapiJar = new NeteaseCookieJar(this);
     m_eapiNam = new QNetworkAccessManager(this);
     m_eapiNam->setCookieJar(m_eapiJar);
+
+    // 穿戴端网关（短信登录）：独立 jar，避免手表设备指纹污染主会话
+    m_wearJar = new NeteaseCookieJar(this);
+    m_wearNam = new QNetworkAccessManager(this);
+    m_wearNam->setCookieJar(m_wearJar);
 }
 
 NeteaseWeapi::~NeteaseWeapi() { cancelAll(); }
 
 QString NeteaseWeapi::deviceId() const { return m_jar->value(QStringLiteral("deviceId")); }
+
+QString NeteaseWeapi::watchDeviceId() {
+    if (!m_watchDeviceId.isEmpty()) return m_watchDeviceId;
+    QFile f(netease::watchDeviceIdFile());
+    if (f.open(QIODevice::ReadOnly)) {
+        const QString saved = QString::fromLatin1(f.readAll()).trimmed();
+        if (saved.size() >= 16) {
+            m_watchDeviceId = saved;
+            return m_watchDeviceId;
+        }
+    }
+    m_watchDeviceId = netease::randomHex(32);
+    QFile w(netease::watchDeviceIdFile());
+    if (w.open(QIODevice::WriteOnly)) {
+        w.write(m_watchDeviceId.toLatin1());
+        w.close();
+    }
+    return m_watchDeviceId;
+}
+
+void NeteaseWeapi::prepareWearJar() {
+    m_wearJar->clearAll();
+    m_wearJar->setSimpleCookie(QStringLiteral("osver"), QStringLiteral("13"));
+    m_wearJar->setSimpleCookie(QStringLiteral("appver"), QStringLiteral("2.9.105"));
+    m_wearJar->setSimpleCookie(QStringLiteral("versioncode"), QStringLiteral("29105"));
+    m_wearJar->setSimpleCookie(QStringLiteral("mobilename"), QStringLiteral("Z9"));
+    m_wearJar->setSimpleCookie(QStringLiteral("buildver"), QStringLiteral("1776866597"));
+    m_wearJar->setSimpleCookie(QStringLiteral("resolution"), QStringLiteral("360x320"));
+    m_wearJar->setSimpleCookie(QStringLiteral("brand"), QStringLiteral("XTC"));
+    m_wearJar->setSimpleCookie(QStringLiteral("os"), QStringLiteral("andrwear"));
+    m_wearJar->setSimpleCookie(QStringLiteral("channel"), QStringLiteral("xtc-store"));
+    m_wearJar->setSimpleCookie(QStringLiteral("deviceId"), watchDeviceId());
+    const QStringList shared = {QStringLiteral("MUSIC_U"), QStringLiteral("MUSIC_A"),
+                                QStringLiteral("__csrf"), QStringLiteral("NMTID")};
+    for (const QString &k : shared) {
+        const QString v = m_jar->value(k);
+        if (!v.isEmpty()) m_wearJar->setSimpleCookie(k, v);
+    }
+}
+
+void NeteaseWeapi::syncWearToMain() {
+    bool changed = false;
+    const QStringList keys = {QStringLiteral("MUSIC_U"), QStringLiteral("MUSIC_A"),
+                              QStringLiteral("__csrf"), QStringLiteral("NMTID")};
+    for (const QString &k : keys) {
+        if (!m_wearJar->hasCookie(k)) continue;
+        const QString v = m_wearJar->value(k);
+        if (!v.isEmpty() && m_jar->value(k) != v) {
+            m_jar->setSimpleCookie(k, v);
+            changed = true;
+        }
+    }
+    if (changed) m_jar->saveToFile(netease::cookiesFile());
+}
 
 QString NeteaseWeapi::csrfToken() const {
     const QString a = m_jar->value(QStringLiteral("__csrf"));
@@ -513,6 +573,92 @@ void NeteaseWeapi::eapiPost(const QString &endpoint, const QString &innerPath,
             return;
         }
         if (cb) cb(doc.object(), QString());
+    });
+}
+
+void NeteaseWeapi::wearablePost(const QString &apiPath, const QJsonObject &params, JsonCallback cb) {
+    prepareWearJar();
+
+    QJsonObject header;
+    header.insert(QStringLiteral("osver"), QStringLiteral("13"));
+    header.insert(QStringLiteral("appver"), QStringLiteral("2.9.105"));
+    header.insert(QStringLiteral("versioncode"), QStringLiteral("29105"));
+    header.insert(QStringLiteral("mobilename"), QStringLiteral("Z9"));
+    header.insert(QStringLiteral("distributeChannel"),
+                  QStringLiteral("andrwear${\"channel\":\"xtc-store\"}"));
+    header.insert(QStringLiteral("buildver"), QStringLiteral("1776866597"));
+    header.insert(QStringLiteral("resolution"), QStringLiteral("360x320"));
+    header.insert(QStringLiteral("brand"), QStringLiteral("XTC"));
+    header.insert(QStringLiteral("os"), QStringLiteral("andrwear"));
+    header.insert(QStringLiteral("channel"), QStringLiteral("xtc-store"));
+    header.insert(QStringLiteral("deviceId"), watchDeviceId());
+    header.insert(QStringLiteral("requestId"),
+                  QString::number(QDateTime::currentMSecsSinceEpoch()) + QLatin1Char('_')
+                      + QString::number(1000 + QRandomGenerator::global()->bounded(9000)));
+    for (const QString &k : {QStringLiteral("MUSIC_U"), QStringLiteral("MUSIC_A"),
+                             QStringLiteral("__csrf")}) {
+        const QString v = m_jar->value(k);
+        if (!v.isEmpty()) header.insert(k, v);
+    }
+
+    QJsonObject payload = params;
+    payload.insert(QStringLiteral("header"), header);
+    payload.insert(QStringLiteral("e_r"), QStringLiteral("true"));
+    const QByteArray text = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+
+    // 签名使用未改写的 /api/... 路径（与参考实现一致）
+    const QString digest = netease::md5Hex(QByteArrayLiteral("nobody") + apiPath.toUtf8()
+                                           + QByteArrayLiteral("use") + text
+                                           + QByteArrayLiteral("md5forencrypt"));
+    const QByteArray plain = apiPath.toUtf8() + QByteArrayLiteral("-36cd479b6b5-") + text
+                             + QByteArrayLiteral("-36cd479b6b5-") + digest.toUtf8();
+    const QString paramsEnc = netease::aesEcbEncryptHex(plain, QByteArrayLiteral("e82ckenh8dichen8"));
+    const QByteArray form = QByteArrayLiteral("params=") + QUrl::toPercentEncoding(paramsEnc);
+
+    QString endpoint = apiPath;
+    endpoint.replace(0, 5, QStringLiteral("/eapi"));
+    QNetworkRequest req(QUrl(QStringLiteral("https://interface3.music.163.com") + endpoint));
+    req.setHeader(QNetworkRequest::ContentTypeHeader,
+                  QStringLiteral("application/x-www-form-urlencoded"));
+    req.setRawHeader(
+        "User-Agent",
+        "NeteaseMusic/2.9.105.1776866597(29105);Dalvik/2.1.0 (Linux; U; Android 13; Z9 "
+        "Build/OPM1.171019.026)");
+    req.setRawHeader("cmpageid", "WatchMergePlayerActivity");
+    req.setRawHeader("mconfig-info",
+                     "{\"IuRPVVmc3WWul9fT\":{\"version\":\"135168\",\"appver\":\"2.9.105\"}}");
+    // 要求明文响应：穿戴端 e_r 响应在 gzip 下是二进制密文，identity 时直接返回 JSON
+    req.setRawHeader("Accept-Encoding", "identity");
+    req.setRawHeader("Accept", "application/json");
+    req.setTransferTimeout(30000);
+
+    QNetworkReply *reply = m_wearNam->post(req, form);
+    track(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, apiPath, cb]() {
+        untrack(reply);
+        const QByteArray data = reply->readAll();
+        const QNetworkReply::NetworkError err = reply->error();
+        const QString errStr = reply->errorString();
+        reply->deleteLater();
+        syncWearToMain();
+
+        if (err != QNetworkReply::NoError) {
+            qWarning() << "[wearable]" << apiPath << "network error:" << errStr;
+            if (cb) cb(QJsonObject(), errStr);
+            return;
+        }
+        QJsonParseError pe{};
+        const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
+        if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+            qWarning() << "[wearable]" << apiPath << "parse error:" << pe.errorString()
+                       << "bytes:" << data.size();
+            if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
+            return;
+        }
+        const QJsonObject obj = doc.object();
+        qInfo() << "[wearable]" << apiPath << "code:" << obj.value(QStringLiteral("code")).toInt()
+                << "msg:" << obj.value(QStringLiteral("message")).toString();
+        if (cb) cb(obj, QString());
     });
 }
 

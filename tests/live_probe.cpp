@@ -58,13 +58,48 @@ int main(int argc, char **argv) {
                     weapi->eapiPost(
                         QStringLiteral("/login/qrcode/client/login"),
                         QStringLiteral("/api/login/qrcode/client/login"), check,
-                        [&](const QJsonObject &r2, const QString &e2) {
+                        [&, weapi](const QJsonObject &r2, const QString &e2) {
                             const int code = r2.value(QStringLiteral("code")).toInt();
                             out << "STEP eapi check err=" << e2 << " code=" << code
                                 << " msg=" << r2.value(QStringLiteral("message")).toString()
                                 << "\n";
                             out.flush();
-                            finish(code == 801 ? 0 : 4);
+                            if (code != 801) {
+                                finish(4);
+                                return;
+                            }
+                            // 穿戴端网关实测（仅无效手机号/占位验证码，不发真实短信）：
+                            // 期望不被 -462 人机验证拦截：发码返回 400 号码不规范；登录返回 503 验证码错误。
+                            QJsonObject captchaParams;
+                            captchaParams.insert(QStringLiteral("cellphone"), QStringLiteral("12345"));
+                            captchaParams.insert(QStringLiteral("ctcode"), QStringLiteral("86"));
+                            captchaParams.insert(QStringLiteral("secrete"),
+                                                 QStringLiteral("music_middleuser_andrwarelogin"));
+                            weapi->wearablePost(
+                                QStringLiteral("/api/sms/captcha/sent"), captchaParams,
+                                [&, weapi](const QJsonObject &r3, const QString &e3) {
+                                    const int c3 = r3.value(QStringLiteral("code")).toInt();
+                                    out << "STEP wearable captcha_sent err=" << e3 << " code=" << c3
+                                        << " msg="
+                                        << r3.value(QStringLiteral("message")).toString() << "\n";
+                                    out.flush();
+                                    QJsonObject loginParams;
+                                    loginParams.insert(QStringLiteral("phone"), QStringLiteral("12345"));
+                                    loginParams.insert(QStringLiteral("countrycode"), QStringLiteral("86"));
+                                    loginParams.insert(QStringLiteral("captcha"), QStringLiteral("0000"));
+                                    weapi->wearablePost(
+                                        QStringLiteral("/api/login/cellphone"), loginParams,
+                                        [&](const QJsonObject &r4, const QString &e4) {
+                                            const int c4 = r4.value(QStringLiteral("code")).toInt();
+                                            out << "STEP wearable login err=" << e4 << " code=" << c4
+                                                << " msg="
+                                                << r4.value(QStringLiteral("message")).toString()
+                                                << "\n";
+                                            out.flush();
+                                            const bool ok = (c3 == 400) && (c4 == 503);
+                                            finish(ok ? 0 : 6);
+                                        });
+                                });
                         });
                 });
         });

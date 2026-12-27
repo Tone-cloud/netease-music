@@ -50,6 +50,13 @@ public slots:
     void stop();
     /// 使用系统原生播放器播放本地文件
     Q_INVOKABLE void playWithSystemPlayer(const QString &filePath);
+    /// 播放 / 暂停切换（调用宿主 YMediaPlayerManager）
+    Q_INVOKABLE void togglePause();
+    /// 宿主播放状态：0=PLAYING 1=PAUSED 2=STOPPED，取不到返回 -1
+    Q_INVOKABLE int hostPlayState();
+    /// 当前播放进度 / 总时长（毫秒，取不到返回 0）
+    Q_INVOKABLE qint64 positionMs();
+    Q_INVOKABLE qint64 durationMs();
     /// 直接扫描本地音乐目录（/userdisk/Music），返回 JSON 数组
     /// 不依赖网络，离线时本地音乐页用它兜底
     Q_INVOKABLE QString scanLocalMusic();

@@ -1,6 +1,5 @@
 #include "app/NeteaseApi.h"
 #include "app/LocalLibrary.h"
-#include "app/LoginServer.h"
 #include "app/NeteaseDownloads.h"
 #include "core/AppPaths.h"
 #include "core/QrCode.h"
@@ -48,7 +47,6 @@ QJsonValue num(qint64 v) { return QJsonValue(static_cast<double>(v)); }
 NeteaseApi::NeteaseApi(QJSEngine *engine, QObject *parent) : QObject(parent), m_engine(engine) {
     m_weapi = new NeteaseWeapi(this);
     m_downloads = new NeteaseDownloads(m_weapi, this);
-    m_login = new NeteaseLoginServer(m_weapi, this);
 }
 
 NeteaseApi::~NeteaseApi() { shutdown(); }
@@ -64,7 +62,6 @@ void NeteaseApi::start() {
         netease::local::cleanOldCache();
     });
     m_weapi->initializeCookies();
-    m_login->start();
     qInfo() << "[NeteaseApi] in-process backend started, plugin dir:" << netease::pluginDir();
 }
 
@@ -73,7 +70,6 @@ void NeteaseApi::shutdown() {
     m_shuttingDown = true;
     if (m_weapi) m_weapi->cancelAll();
     if (m_downloads) m_downloads->shutdown();
-    if (m_login) m_login->stop();
 }
 
 void NeteaseApi::deliver(QJSValue callback, const QJsonObject &data) {
@@ -697,33 +693,35 @@ void NeteaseApi::sendSmsCaptcha(const QString &phone, const QJSValue &onSuccess,
         return;
     }
     QPointer<NeteaseApi> self(this);
-    m_weapi->ensureAnonymousToken([self, p, onSuccess, onError](bool) {
+    // 走穿戴端（手表）eapi 网关：PC 端发码/登录在部分网络会返回 -462 人机验证，
+    // 穿戴端网关不触发该风控（无效号码返回 400，正常发码返回 200）。
+    QJsonObject params;
+    params.insert(QStringLiteral("cellphone"), p);
+    params.insert(QStringLiteral("ctcode"), QStringLiteral("86"));
+    params.insert(QStringLiteral("secrete"), QStringLiteral("music_middleuser_andrwarelogin"));
+    m_weapi->wearablePost(
+        QStringLiteral("/api/sms/captcha/sent"), params,
+        [self, p, onSuccess, onError](const QJsonObject &resp, const QString &err) {
         if (!self || self->m_shuttingDown) return;
-        QJsonObject body;
-        body.insert(QStringLiteral("cellphone"), p);
-        body.insert(QStringLiteral("ctcode"), QStringLiteral("86"));
-        self->m_weapi->weapiPost(
-            QStringLiteral("/weapi/sms/captcha/sent"), body,
-            [self, onSuccess, onError](const QJsonObject &resp, const QString &err) {
-                if (!self || self->m_shuttingDown) return;
-                if (!err.isEmpty()) {
-                    self->deliverFailure(onSuccess, onError, err);
-                    return;
-                }
-                QJsonObject out = resp;
-                QString msg = resp.value(QStringLiteral("message")).toString();
-                if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
-                const QJsonObject data = resp.value(QStringLiteral("data")).toObject();
-                if (msg.isEmpty()) msg = data.value(QStringLiteral("message")).toString();
-                if (msg.isEmpty()) msg = data.value(QStringLiteral("blockText")).toString();
-                if (msg.isEmpty() && resp.contains(QStringLiteral("data"))
-                    && resp.value(QStringLiteral("data")).isBool()
-                    && resp.value(QStringLiteral("data")).toBool())
-                    msg = QStringLiteral("验证码已发送");
-                out.insert(QStringLiteral("message"), msg);
-                out.insert(QStringLiteral("msg"), msg);
-                self->deliver(onSuccess, out);
-            });
+        if (!err.isEmpty()) {
+            self->deliverFailure(onSuccess, onError, err);
+            return;
+        }
+        QJsonObject out = resp;
+        QString msg = resp.value(QStringLiteral("message")).toString();
+        if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
+        const QJsonObject data = resp.value(QStringLiteral("data")).toObject();
+        if (msg.isEmpty()) msg = data.value(QStringLiteral("message")).toString();
+        if (msg.isEmpty()) msg = data.value(QStringLiteral("blockText")).toString();
+        if (msg.isEmpty() && resp.contains(QStringLiteral("data"))
+            && resp.value(QStringLiteral("data")).isBool()
+            && resp.value(QStringLiteral("data")).toBool())
+            msg = QStringLiteral("验证码已发送");
+        out.insert(QStringLiteral("message"), msg);
+        out.insert(QStringLiteral("msg"), msg);
+        qInfo() << "[login] wearable captcha_sent code:" << resp.value(QStringLiteral("code")).toInt()
+                << "msg:" << msg;
+        self->deliver(onSuccess, out);
     });
 }
 
@@ -741,49 +739,47 @@ void NeteaseApi::loginBySms(const QString &phone, const QString &captcha,
         return;
     }
     QPointer<NeteaseApi> self(this);
-    m_weapi->ensureAnonymousToken([self, p, code, onSuccess, onError](bool) {
+    QJsonObject params;
+    params.insert(QStringLiteral("phone"), p);
+    params.insert(QStringLiteral("countrycode"), QStringLiteral("86"));
+    params.insert(QStringLiteral("captcha"), code);
+    m_weapi->wearablePost(
+        QStringLiteral("/api/login/cellphone"), params,
+        [self, onSuccess, onError](const QJsonObject &resp, const QString &err) {
         if (!self || self->m_shuttingDown) return;
-        QJsonObject body;
-        // 对齐官方网页 JS 的字段（QueMusic 的参考实现同样带 type/https，缺失容易被判风控）
-        body.insert(QStringLiteral("type"), QStringLiteral("0"));
-        body.insert(QStringLiteral("https"), QStringLiteral("true"));
-        body.insert(QStringLiteral("phone"), p);
-        body.insert(QStringLiteral("countrycode"), QStringLiteral("86"));
-        body.insert(QStringLiteral("captcha"), code);
-        body.insert(QStringLiteral("rememberLogin"), QStringLiteral("true"));
-        self->m_weapi->weapiPost(
-            QStringLiteral("/weapi/w/login/cellphone"), body,
-            [self, onSuccess, onError](const QJsonObject &resp, const QString &err) {
-                if (!self || self->m_shuttingDown) return;
-                if (!err.isEmpty()) {
-                    self->deliverFailure(onSuccess, onError, err);
-                    return;
-                }
-                QJsonObject out = resp;
-                QString msg = resp.value(QStringLiteral("message")).toString();
-                if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
-                const QJsonObject data = resp.value(QStringLiteral("data")).toObject();
-                if (msg.isEmpty()) msg = data.value(QStringLiteral("message")).toString();
-                if (msg.isEmpty()) msg = data.value(QStringLiteral("blockText")).toString();
-                const int code = resp.value(QStringLiteral("code")).toInt(-1);
-                bool loggedIn = false;
-                if (code == 200) {
-                    self->absorbLoginCookies(resp.value(QStringLiteral("cookie")).toString());
-                    self->saveCookies();
-                    loggedIn = !self->m_weapi->jar()->value(QStringLiteral("MUSIC_U")).isEmpty();
-                    if (loggedIn) {
-                        self->m_offline.setOffline(false);
-                        if (msg.isEmpty()) msg = QStringLiteral("登录成功");
-                    } else if (msg.isEmpty()) {
-                        msg = QStringLiteral("登录信息不完整，请重试");
-                    }
-                }
-                out.insert(QStringLiteral("loggedIn"), loggedIn);
-                out.insert(QStringLiteral("message"), msg);
-                out.insert(QStringLiteral("msg"), msg);
-                qInfo() << "[login] SMS login code:" << code << "loggedIn:" << loggedIn
-                        << "msg:" << msg;
-                self->deliver(onSuccess, out);
-            });
+        if (!err.isEmpty()) {
+            self->deliverFailure(onSuccess, onError, err);
+            return;
+        }
+        QJsonObject out = resp;
+        QString msg = resp.value(QStringLiteral("message")).toString();
+        if (msg.isEmpty()) msg = resp.value(QStringLiteral("msg")).toString();
+        const QJsonObject data = resp.value(QStringLiteral("data")).toObject();
+        if (msg.isEmpty()) msg = data.value(QStringLiteral("message")).toString();
+        if (msg.isEmpty()) msg = data.value(QStringLiteral("blockText")).toString();
+        const int codeInt = resp.value(QStringLiteral("code")).toInt(-1);
+        bool loggedIn = false;
+        if (codeInt == 200) {
+            self->absorbLoginCookies(resp.value(QStringLiteral("cookie")).toString());
+            if (self->m_weapi->jar()->value(QStringLiteral("MUSIC_U")).isEmpty()) {
+                const QString token = resp.value(QStringLiteral("token")).toString();
+                if (!token.isEmpty())
+                    self->m_weapi->jar()->setSimpleCookie(QStringLiteral("MUSIC_U"), token);
+            }
+            self->saveCookies();
+            loggedIn = !self->m_weapi->jar()->value(QStringLiteral("MUSIC_U")).isEmpty();
+            if (loggedIn) {
+                self->m_offline.setOffline(false);
+                if (msg.isEmpty()) msg = QStringLiteral("登录成功");
+            } else if (msg.isEmpty()) {
+                msg = QStringLiteral("登录信息不完整，请重试");
+            }
+        }
+        out.insert(QStringLiteral("loggedIn"), loggedIn);
+        out.insert(QStringLiteral("message"), msg);
+        out.insert(QStringLiteral("msg"), msg);
+        qInfo() << "[login] wearable login code:" << codeInt << "loggedIn:" << loggedIn
+                << "msg:" << msg;
+        self->deliver(onSuccess, out);
     });
 }

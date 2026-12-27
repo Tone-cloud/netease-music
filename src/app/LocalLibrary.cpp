@@ -210,7 +210,8 @@ QJsonObject localLyric(const QString &pathOrId) {
         out.insert(QStringLiteral("msg"), QStringLiteral("未找到本地歌词"));
         return out;
     }
-    const QString cleanRoot = QDir::cleanPath(netease::musicDir());
+    // 本地音乐/下载歌曲都可以读取同目录同名 .lrc，统一限定在 /userdisk/Music 下
+    const QString cleanRoot = QDir::cleanPath(netease::localMusicRoot());
     const QString cleanPath = QDir::cleanPath(p);
     if (cleanPath != cleanRoot && !cleanPath.startsWith(cleanRoot + QLatin1Char('/'))) {
         out.insert(QStringLiteral("code"), 500);

@@ -53,5 +53,8 @@ inline QString localMusicRoot() { return QStringLiteral("/userdisk/Music"); }
 inline QString searchHistoryFile() { return musicDir() + QStringLiteral("/search_history.json"); }
 inline QString cookiesFile() { return QDir(pluginDir()).filePath(QStringLiteral("cookies.json")); }
 inline QString userCacheFile() { return QDir(pluginDir()).filePath(QStringLiteral("user_cache.json")); }
+inline QString watchDeviceIdFile() {
+    return QDir(pluginDir()).filePath(QStringLiteral("watch_device_id"));
+}
 
 } // namespace netease
