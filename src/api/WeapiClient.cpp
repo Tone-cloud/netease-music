@@ -616,7 +616,7 @@ void NeteaseWeapi::wearablePost(const QString &apiPath, const QJsonObject &param
     const QByteArray form = QByteArrayLiteral("params=") + QUrl::toPercentEncoding(paramsEnc);
 
     QString endpoint = apiPath;
-    endpoint.replace(0, 5, QStringLiteral("/eapi"));
+    endpoint.replace(0, 5, QStringLiteral("/eapi/"));
     QNetworkRequest req(QUrl(QStringLiteral("https://interface3.music.163.com") + endpoint));
     req.setHeader(QNetworkRequest::ContentTypeHeader,
                   QStringLiteral("application/x-www-form-urlencoded"));
