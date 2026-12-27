@@ -15,6 +15,11 @@ on:
       - 'CHANGELOG.md'
       - '.github/workflows/**'
   workflow_dispatch:
+    inputs:
+      live_probe:
+        description: 'Run live C++ login probe (QR unikey + poll 801 only)'
+        required: false
+        default: 'false'
 
 jobs:
   crypto-test:
@@ -34,6 +39,17 @@ jobs:
           g++ -std=c++17 -fPIC -Isrc tests/crypto_test.cpp src/core/Crypto.cpp \
             $(pkg-config --cflags --libs Qt5Core) -o /tmp/crypto_test
           /tmp/crypto_test
+
+      - name: Live login probe (manual only, QR unikey + poll)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.live_probe == 'true' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y qtbase5-dev-tools
+          MOC="$(command -v moc || echo /usr/lib/qt5/bin/moc)"
+          "$MOC" src/api/WeapiClient.h -o /tmp/moc_weapiclient.cpp
+          g++ -std=c++17 -fPIC -Isrc tests/live_probe.cpp src/api/WeapiClient.cpp src/core/Crypto.cpp /tmp/moc_weapiclient.cpp \
+            $(pkg-config --cflags --libs Qt5Network Qt5Core) -o /tmp/live_probe
+          NETEASE_PLUGIN_DIR=/tmp /tmp/live_probe
 
   build:
     name: Build ARM64 plugin
