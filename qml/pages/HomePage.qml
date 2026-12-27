@@ -82,7 +82,7 @@ Rectangle {
                     ]
                     QuickActionCard {
                         width: (parent.width - Theme.spacingSmall) / 2
-                        height: 44
+                        height: Theme.px(44)
                         icon: modelData.icon
                         label: modelData.label
                         gradFrom: modelData.action === "daily" ? Theme.gradientFrom : Theme.gradientDeep
@@ -98,8 +98,8 @@ Rectangle {
             // ── 第二行：推荐歌单标题 ──
             Row {
                 width: parent.width
-                spacing: 6
-                anchors.leftMargin: 2
+                spacing: Theme.px(6)
+                anchors.leftMargin: Theme.px(2)
                 Text {
                     text: "推荐歌单"
                     color: Theme.textPrimary
@@ -110,7 +110,7 @@ Rectangle {
                 }
                 Item { width: 1 }
                 Text {
-                    width: 52
+                    width: Theme.px(52)
                     horizontalAlignment: Text.AlignRight
                     text: homePage.loadingRecommend ? "加载中..." : ""
                     color: Theme.textTertiary
@@ -119,9 +119,9 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Rectangle {
-                    width: 24
-                    height: 24
-                    radius: 12
+                    width: Theme.px(24)
+                    height: Theme.px(24)
+                    radius: Theme.px(12)
                     color: refreshMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : Theme.bgCard
                     border.color: Theme.borderLight
                     border.width: 0.5
@@ -154,7 +154,7 @@ Rectangle {
                     MouseArea {
                         id: refreshMouse
                         anchors.fill: parent
-                        anchors.margins: -3
+                        anchors.margins: Theme.px(-3)
                         onClicked: homePage.loadRecommend(function(ok) {
                             homePage.showToast(ok ? "推荐内容已刷新" : "刷新失败，请检查网络后重试")
                         })
@@ -165,14 +165,14 @@ Rectangle {
             // ── 推荐歌单横向滚动 ──
             Flickable {
                 width: parent.width
-                height: 96
+                height: Theme.px(96)
                 contentWidth: hRow.width
                 contentHeight: height
                 flickableDirection: Flickable.HorizontalFlick
                 clip: true
                 Row {
                     id: hRow
-                    spacing: 8
+                    spacing: Theme.px(8)
                     Repeater {
                         model: homePage.recommendList
                         PlaylistCard {
@@ -206,24 +206,24 @@ Rectangle {
 
         Rectangle {
             width: parent.width
-            height: 1
+            height: Theme.px(1)
             anchors.top: parent.top
             color: Theme.borderLight
         }
 
         Row {
             id: tabRow
-            width: parent.width - 16
+            width: parent.width - Theme.px(16)
             anchors.centerIn: parent
-            spacing: 4
+            spacing: Theme.px(4)
 
             readonly property real exitButtonWidth: 24
             readonly property real tabButtonWidth: (width - exitButtonWidth - spacing * 4) / 4
 
             Rectangle {
                 width: parent.exitButtonWidth
-                height: 20
-                radius: 10
+                height: Theme.px(20)
+                radius: Theme.px(10)
                 color: exitMouseArea.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                 border.color: Theme.withAlpha(Theme.primary, 0.25)
                 border.width: 1
@@ -237,7 +237,7 @@ Rectangle {
                     text: "×"
                     color: exitMouseArea.pressed ? "white" : Theme.textSecondary
                     font.family: Theme.fontFamily
-                    font.pixelSize: 15
+                    font.pixelSize: Theme.sp(15)
                     font.bold: true
                     Behavior on color { ColorAnimation { duration: 80 } }
                 }
@@ -245,7 +245,7 @@ Rectangle {
                 MouseArea {
                     id: exitMouseArea
                     anchors.fill: parent
-                    anchors.margins: -4
+                    anchors.margins: Theme.px(-4)
                     onClicked: homePage.backButtonClicked()
                 }
             }
@@ -260,7 +260,7 @@ Rectangle {
 
                 TabButton {
                     width: tabRow.tabButtonWidth
-                    height: 20
+                    height: Theme.px(20)
                     selected: homePage.tabIndex === modelData.idx
                     text: modelData.label
                     onClicked: {

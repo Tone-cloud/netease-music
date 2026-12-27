@@ -191,21 +191,21 @@ Rectangle {
 
         Rectangle {
             width: parent.width
-            height: 1
+            height: Theme.px(1)
             anchors.bottom: parent.bottom
             color: Theme.borderLight
         }
 
         Row {
             anchors.fill: parent
-            anchors.leftMargin: 6
-            anchors.rightMargin: 6
-            spacing: 4
+            anchors.leftMargin: Theme.px(6)
+            anchors.rightMargin: Theme.px(6)
+            spacing: Theme.px(4)
 
             // 返回按钮
             Rectangle {
-                width: 26
-                height: 26
+                width: Theme.px(26)
+                height: Theme.px(26)
                 anchors.verticalCenter: parent.verticalCenter
                 color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                 radius: Theme.radiusSmall
@@ -222,7 +222,7 @@ Rectangle {
                 MouseArea {
                     id: backMouse
                     anchors.fill: parent
-                    anchors.margins: -3
+                    anchors.margins: Theme.px(-3)
                     onClicked: {
                         // 返回时提交听歌记录
                         playerPage.flushScrobble()
@@ -234,7 +234,7 @@ Rectangle {
             // 标题 + 播放进度
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 0
+                spacing: Theme.px(0)
                 Text {
                     text: "正在播放"
                     color: Theme.textPrimary
@@ -254,8 +254,8 @@ Rectangle {
 
             // 上一首
             Rectangle {
-                width: 28
-                height: 26
+                width: Theme.px(28)
+                height: Theme.px(26)
                 anchors.verticalCenter: parent.verticalCenter
                 color: prevMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                 radius: Theme.radiusSmall
@@ -276,8 +276,8 @@ Rectangle {
 
             // 下一首
             Rectangle {
-                width: 28
-                height: 26
+                width: Theme.px(28)
+                height: Theme.px(26)
                 anchors.verticalCenter: parent.verticalCenter
                 color: nextMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                 radius: Theme.radiusSmall
@@ -306,9 +306,9 @@ Rectangle {
         z: 200
 
         Rectangle {
-            width: 240
-            height: 132
-            radius: 10
+            width: Theme.px(240)
+            height: Theme.px(132)
+            radius: Theme.px(10)
             color: Theme.bgCard
             anchors.centerIn: parent
             border.color: Theme.borderLight
@@ -317,8 +317,8 @@ Rectangle {
 
             Column {
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 8
+                anchors.margins: Theme.px(12)
+                spacing: Theme.px(8)
 
                 Text {
                     text: "下载当前歌曲？"
@@ -349,11 +349,11 @@ Rectangle {
                 }
 
                 Row {
-                    spacing: 8
+                    spacing: Theme.px(8)
                     Rectangle {
-                        width: 108
-                        height: 24
-                        radius: 4
+                        width: Theme.px(108)
+                        height: Theme.px(24)
+                        radius: Theme.px(4)
                         color: Theme.primary
                         Text {
                             anchors.centerIn: parent
@@ -370,9 +370,9 @@ Rectangle {
                     }
 
                     Rectangle {
-                        width: 52
-                        height: 24
-                        radius: 4
+                        width: Theme.px(52)
+                        height: Theme.px(24)
+                        radius: Theme.px(4)
                         color: Theme.bgSecondary
                         Text {
                             anchors.centerIn: parent
@@ -409,7 +409,7 @@ Rectangle {
         // 歌曲信息卡片（旋转唱片 + 歌名/歌手/专辑）
         Rectangle {
             width: parent.width
-            height: 74
+            height: Theme.px(74)
             color: Theme.bgCard
             radius: Theme.radiusMedium
             border.color: Theme.borderLight
@@ -422,8 +422,8 @@ Rectangle {
 
                 // ── 唱片区：旋转黑胶 + 居中方形封面 + 中心轴 ──
                 Item {
-                    width: 66
-                    height: 66
+                    width: Theme.px(66)
+                    height: Theme.px(66)
                     anchors.verticalCenter: parent.verticalCenter
 
                     // 旋转黑胶（Canvas 一次绘制唱片纹路，整体旋转）
@@ -467,9 +467,9 @@ Rectangle {
                     // 播放中发光环
                     Rectangle {
                         anchors.centerIn: parent
-                        width: 60
-                        height: 60
-                        radius: 30
+                        width: Theme.px(60)
+                        height: Theme.px(60)
+                        radius: Theme.px(30)
                         color: "transparent"
                         border.color: Theme.primaryGlow
                         border.width: 2
@@ -478,9 +478,9 @@ Rectangle {
 
                     // 居中封面
                     Rectangle {
-                        width: 46
-                        height: 46
-                        radius: 10
+                        width: Theme.px(46)
+                        height: Theme.px(46)
+                        radius: Theme.px(10)
                         clip: true
                         color: Theme.bgTertiary
                         anchors.centerIn: parent
@@ -505,9 +505,9 @@ Rectangle {
 
                     // 中心轴
                     Rectangle {
-                        width: 7
-                        height: 7
-                        radius: 4
+                        width: Theme.px(7)
+                        height: Theme.px(7)
+                        radius: Theme.px(4)
                         color: "#F0F0F0"
                         border.color: Theme.primary
                         border.width: 1
@@ -519,8 +519,8 @@ Rectangle {
                 // 歌曲信息（歌名/歌手/专辑）
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 82
-                    spacing: 2
+                    width: parent.width - Theme.px(82)
+                    spacing: Theme.px(2)
 
                     Text {
                         text: currentSong ? currentSong.name : "—"
@@ -557,13 +557,13 @@ Rectangle {
         // ── 状态提示行（始终可见）──
         Row {
             width: parent.width
-            spacing: 6
+            spacing: Theme.px(6)
 
             // 加载中旋转点
             Rectangle {
-                width: 10
-                height: 10
-                radius: 5
+                width: Theme.px(10)
+                height: Theme.px(10)
+                radius: Theme.px(5)
                 color: Theme.primary
                 visible: playerPage.caching || playerPage.loadingUrl
                 RotationAnimation on rotation {
@@ -585,7 +585,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                width: parent.width - 16
+                width: parent.width - Theme.px(16)
             }
         }
 
@@ -597,7 +597,7 @@ Rectangle {
             // 播放按钮
             Rectangle {
                 width: (parent.width - Theme.spacingMedium) / 2
-                height: 30
+                height: Theme.px(30)
                 radius: Theme.radiusRound
                 color: playMouse.pressed ? Theme.primaryDark : Theme.primary
                 enabled: currentSong && currentSong.downloaded === true
@@ -627,7 +627,7 @@ Rectangle {
             // 下载按钮
             Rectangle {
                 width: (parent.width - Theme.spacingMedium) / 2
-                height: 30
+                height: Theme.px(30)
                 radius: Theme.radiusRound
                 color: downloadMouse.pressed ? Theme.bgCardHover : Theme.bgCard
                 border.color: Theme.primary

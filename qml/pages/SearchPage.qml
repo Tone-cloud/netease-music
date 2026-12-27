@@ -47,21 +47,21 @@ Rectangle {
 
         Rectangle {
             width: parent.width
-            height: 1
+            height: Theme.px(1)
             anchors.bottom: parent.bottom
             color: Theme.borderLight
         }
 
         Row {
             anchors.fill: parent
-            anchors.leftMargin: 6
-            anchors.rightMargin: 6
-            spacing: 6
+            anchors.leftMargin: Theme.px(6)
+            anchors.rightMargin: Theme.px(6)
+            spacing: Theme.px(6)
 
             // 返回按钮
             Rectangle {
-                width: 22
-                height: 22
+                width: Theme.px(22)
+                height: Theme.px(22)
                 anchors.verticalCenter: parent.verticalCenter
                 color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                 radius: Theme.radiusSmall
@@ -78,15 +78,15 @@ Rectangle {
                 MouseArea {
                     id: backMouse
                     anchors.fill: parent
-                    anchors.margins: -3
+                    anchors.margins: Theme.px(-3)
                     onClicked: searchPage.backClicked()
                 }
             }
 
             // 搜索输入框（点击触发系统键盘）
             Rectangle {
-                width: parent.width - 70
-                height: 22
+                width: parent.width - Theme.px(70)
+                height: Theme.px(22)
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.bgInput
                 radius: Theme.radiusRound
@@ -97,15 +97,15 @@ Rectangle {
 
                 Row {
                     anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 8
-                    spacing: 6
+                    anchors.leftMargin: Theme.px(10)
+                    anchors.rightMargin: Theme.px(8)
+                    spacing: Theme.px(6)
 
                     // 搜索图标（Canvas 放大镜，避免 emoji 渲染不可靠）
                     Canvas {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 13
-                        height: 13
+                        width: Theme.px(13)
+                        height: Theme.px(13)
                         opacity: 0.55
                         onPaint: {
                             var ctx = getContext("2d")
@@ -127,7 +127,7 @@ Rectangle {
                     Text {
                         id: displayText
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 20
+                        width: parent.width - Theme.px(20)
                         text: searchInput.text.length > 0 ? searchInput.text : "搜索歌曲、歌手、歌单"
                         color: searchInput.text.length > 0 ? Theme.textPrimary : Theme.textTertiary
                         font.pixelSize: Theme.fontSmall
@@ -140,11 +140,11 @@ Rectangle {
                 Rectangle {
                     visible: searchInput.text.length > 0
                     anchors.right: parent.right
-                    anchors.rightMargin: 6
+                    anchors.rightMargin: Theme.px(6)
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 16
-                    height: 16
-                    radius: 8
+                    width: Theme.px(16)
+                    height: Theme.px(16)
+                    radius: Theme.px(8)
                     color: clearMouse.pressed ? Theme.withAlpha(Theme.textPrimary, 0.2) : Theme.withAlpha(Theme.textPrimary, 0.1)
 
                     Text {
@@ -158,7 +158,7 @@ Rectangle {
                     MouseArea {
                         id: clearMouse
                         anchors.fill: parent
-                        anchors.margins: -3
+                        anchors.margins: Theme.px(-3)
                         onClicked: {
                             searchInput.text = ""
                             searchPage.searchResults = []
@@ -182,8 +182,8 @@ Rectangle {
 
             // 搜索按钮
             Rectangle {
-                width: 36
-                height: 22
+                width: Theme.px(36)
+                height: Theme.px(22)
                 anchors.verticalCenter: parent.verticalCenter
                 color: searchMouse.pressed ? Theme.primaryDark : Theme.primary
                 radius: Theme.radiusRound
@@ -215,14 +215,14 @@ Rectangle {
         anchors.top: searchBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.margins: 10
-        spacing: 8
+        anchors.margins: Theme.px(10)
+        spacing: Theme.px(8)
         visible: !searchPage.searching && searchPage.searchResults.length === 0 && searchPage.searchHistory.length > 0
 
         // 历史标题 + 清除按钮
         Row {
             width: parent.width
-            spacing: 4
+            spacing: Theme.px(4)
 
             Text {
                 text: "搜索历史"
@@ -244,7 +244,7 @@ Rectangle {
 
                 MouseArea {
                     anchors.fill: parent
-                    anchors.margins: -4
+                    anchors.margins: Theme.px(-4)
                     onClicked: {
                         ApiClient.clearSearchHistory(function(d) {
                             if (d.code === 200) searchPage.searchHistory = []
@@ -257,16 +257,16 @@ Rectangle {
         // 历史标签流
         Flow {
             width: parent.width
-            spacing: 6
+            spacing: Theme.px(6)
 
             Repeater {
                 model: searchPage.searchHistory
 
                 Rectangle {
-                    width: historyText.width + 16
-                    height: 28
+                    width: historyText.width + Theme.px(16)
+                    height: Theme.px(28)
                     color: histMouse.pressed ? Theme.bgCardHover : Theme.bgCard
-                    radius: 14
+                    radius: Theme.px(14)
                     border.color: Theme.borderLight
                     border.width: 0.5
 
@@ -313,11 +313,11 @@ Rectangle {
         clip: true
         visible: searchPage.searchResults.length > 0
         model: searchPage.searchResults
-        cacheBuffer: 200
+        cacheBuffer: Theme.px(200)
 
         delegate: Rectangle {
             width: parent.width
-            height: 32
+            height: Theme.px(32)
             color: index % 2 === 0 ? Theme.bgPrimary : Theme.bgCard
 
             scale: itemMouse.pressed ? 0.98 : 1.0
@@ -325,9 +325,9 @@ Rectangle {
 
             Row {
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 8
+                anchors.leftMargin: Theme.px(10)
+                anchors.rightMargin: Theme.px(10)
+                spacing: Theme.px(8)
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -336,14 +336,14 @@ Rectangle {
                     font.pixelSize: Theme.fontTiny
                     font.family: Theme.fontFamily
                     font.bold: index < 3
-                    width: 14
+                    width: Theme.px(14)
                     horizontalAlignment: Text.AlignHCenter
                 }
 
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 54
-                    spacing: 0
+                    width: parent.width - Theme.px(54)
+                    spacing: Theme.px(0)
 
                     Text {
                         text: modelData.name
@@ -364,9 +364,9 @@ Rectangle {
                 }
 
                 Rectangle {
-                    width: 26
-                    height: 26
-                    radius: 13
+                    width: Theme.px(26)
+                    height: Theme.px(26)
+                    radius: Theme.px(13)
                     color: playMouse.pressed ? Theme.primaryDark : Theme.primary
                     anchors.verticalCenter: parent.verticalCenter
 

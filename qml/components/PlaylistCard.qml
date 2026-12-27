@@ -2,8 +2,8 @@ import QtQuick 2.12
 
 Rectangle {
     id: root
-    width: 70
-    height: 92
+    width: Theme.px(70)
+    height: Theme.px(92)
     color: Theme.bgCard
     radius: Theme.radiusMedium
     border.color: Theme.borderLight
@@ -21,13 +21,13 @@ Rectangle {
 
     Column {
         anchors.fill: parent
-        anchors.margins: 4
-        spacing: 4
+        anchors.margins: Theme.px(4)
+        spacing: Theme.px(4)
 
         Rectangle {
             width: parent.width
-            height: 58
-            radius: 8
+            height: Theme.px(58)
+            radius: Theme.px(8)
             clip: true
             color: Theme.bgSecondary
 
@@ -37,18 +37,18 @@ Rectangle {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 cache: true
-                sourceSize.width: 120
-                sourceSize.height: 120
+                sourceSize.width: Theme.px(120)
+                sourceSize.height: Theme.px(120)
             }
 
             Rectangle {
                 anchors.top: parent.top
                 anchors.right: parent.right
-                anchors.topMargin: 4
-                anchors.rightMargin: 4
-                width: badgeTextLabel.width + 10
-                height: 16
-                radius: 8
+                anchors.topMargin: Theme.px(4)
+                anchors.rightMargin: Theme.px(4)
+                width: badgeTextLabel.width + Theme.px(10)
+                height: Theme.px(16)
+                radius: Theme.px(8)
                 color: "#99000000"
                 visible: root.showBadge && root.badgeText.length > 0
 
@@ -79,7 +79,7 @@ Rectangle {
     MouseArea {
         id: mouseArea
         anchors.fill: parent
-        anchors.margins: -2
+        anchors.margins: Theme.px(-2)
         onClicked: root.clicked()
     }
 }

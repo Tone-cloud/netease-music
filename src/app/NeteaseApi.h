@@ -1,0 +1,111 @@
+#pragma once
+
+#include "api/WeapiClient.h"
+
+#include <QJSValue>
+#include <QJsonObject>
+#include <QObject>
+#include <QString>
+
+class QJSEngine;
+class NeteaseDownloads;
+class NeteaseLoginServer;
+
+// QML 侧的 `ApiClient`（取代旧版走本地 HTTP 的 QML singleton）。
+// 由 attach_engine() 通过 rootContext()->setContextProperty("ApiClient", api) 注入，
+// 方法名/参数/回调形状与旧 ApiClient.qml 完全一致，QML 页面无需改写调用方式。
+class NeteaseApi : public QObject {
+    Q_OBJECT
+
+public:
+    explicit NeteaseApi(QJSEngine *engine, QObject *parent = nullptr);
+    ~NeteaseApi() override;
+
+    void start();    // 事件循环启动后调用：加载 cookies/缓存、归并旧目录、启动登录页
+    void shutdown();
+
+    // ── 基础 ──
+    Q_INVOKABLE void ping(const QJSValue &onSuccess);
+
+    // ── 内容 ──
+    Q_INVOKABLE void search(const QString &keywords, const QJSValue &onSuccess,
+                            const QJSValue &onError);
+    Q_INVOKABLE void recommend(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void dailyRecommend(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void toplist(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void topListDetail(const QJSValue &id, const QJSValue &onSuccess,
+                                   const QJSValue &onError);
+    Q_INVOKABLE void playlistDetail(const QJSValue &id, const QJSValue &onSuccess,
+                                    const QJSValue &onError);
+    Q_INVOKABLE void personalFM(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void recentSong(const QJSValue &limit, const QJSValue &onSuccess,
+                                const QJSValue &onError);
+    Q_INVOKABLE void songUrl(const QJSValue &id, const QJSValue &onSuccess,
+                             const QJSValue &onError);
+    Q_INVOKABLE void lyric(const QJSValue &id, const QJSValue &onSuccess,
+                           const QJSValue &onError);
+    Q_INVOKABLE void lyricFile(const QString &path, const QJSValue &onSuccess,
+                               const QJSValue &onError);
+
+    // ── 账号 ──
+    Q_INVOKABLE void loginStatus(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void logout(const QJSValue &onSuccess);
+    Q_INVOKABLE void offlineMode(const QJSValue &onSuccess);
+    Q_INVOKABLE void setOfflineMode(bool on, const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void userPlaylist(const QJSValue &uid, const QJSValue &onSuccess,
+                                  const QJSValue &onError);
+    Q_INVOKABLE void userDetail(const QJSValue &uid, const QJSValue &onSuccess,
+                                const QJSValue &onError);
+    Q_INVOKABLE void userLevel(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void userSubcount(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void dailySignin(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void scrobble(const QJSValue &id, const QJSValue &sourceid, const QJSValue &time,
+                              const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void like(const QJSValue &id, const QJSValue &like, const QJSValue &onSuccess,
+                          const QJSValue &onError);
+    Q_INVOKABLE void importCookies(const QString &musicU, const QJSValue &onSuccess,
+                                   const QJSValue &onError);
+
+    // ── 下载 / 本地 ──
+    Q_INVOKABLE void download(const QJSValue &id, const QString &name, const QString &artist,
+                              const QJSValue &withLyrics, const QJSValue &onSuccess,
+                              const QJSValue &onError);
+    Q_INVOKABLE void cache(const QJSValue &id, const QString &name, const QString &artist,
+                           const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void downloadList(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void batchStart(const QJSValue &songs, const QJSValue &onSuccess,
+                                const QJSValue &onError);
+    Q_INVOKABLE void batchStatus(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void batchCancel(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void transferStatus(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void localList(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void localDelete(const QString &path, const QJSValue &onSuccess,
+                                 const QJSValue &onError);
+
+    // ── 搜索历史 ──
+    Q_INVOKABLE void getSearchHistory(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void addSearchHistory(const QString &keyword, const QJSValue &onSuccess,
+                                      const QJSValue &onError);
+    Q_INVOKABLE void clearSearchHistory(const QJSValue &onSuccess);
+
+private:
+    using FetchFn = std::function<void(const NeteaseWeapi::JsonCallback &)>;
+
+    void deliver(const QJSValue &callback, const QJsonObject &data);
+    void deliverBool(const QJSValue &callback, bool value);
+    void deliverFailure(const QJSValue &onSuccess, const QJSValue &onError, const QString &message);
+    void serveUserEndpoint(const QString &key,
+                           const std::function<void(NeteaseWeapi::JsonCallback)> &fetch,
+                           const QJSValue &onSuccess, const QJSValue &onError);
+    void postJson(const QString &path, const QJsonObject &body, const QJSValue &onSuccess,
+                  const QJSValue &onError);
+    void getJson(const QString &path, const QJSValue &onSuccess, const QJSValue &onError);
+
+    QJSEngine *m_engine = nullptr;
+    NeteaseWeapi *m_weapi = nullptr;
+    NeteaseDownloads *m_downloads = nullptr;
+    NeteaseLoginServer *m_login = nullptr;
+    NeteaseOfflineStore m_offline;
+    bool m_started = false;
+    bool m_shuttingDown = false;
+};

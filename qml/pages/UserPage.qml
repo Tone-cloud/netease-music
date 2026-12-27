@@ -52,19 +52,19 @@ Rectangle {
 
         Rectangle {
             width: parent.width
-            height: 1
+            height: Theme.px(1)
             anchors.bottom: parent.bottom
             color: Theme.borderLight
         }
 
         Row {
             anchors.fill: parent
-            anchors.leftMargin: 6
-            spacing: 6
+            anchors.leftMargin: Theme.px(6)
+            spacing: Theme.px(6)
 
             Rectangle {
-                width: 22
-                height: 22
+                width: Theme.px(22)
+                height: Theme.px(22)
                 anchors.verticalCenter: parent.verticalCenter
                 color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                 radius: Theme.radiusSmall
@@ -81,7 +81,7 @@ Rectangle {
                 MouseArea {
                     id: backMouse
                     anchors.fill: parent
-                    anchors.margins: -3
+                    anchors.margins: Theme.px(-3)
                     onClicked: userPage.backClicked()
                 }
             }
@@ -98,9 +98,9 @@ Rectangle {
             // 离线模式徽标（顶栏右侧，进入即见当前状态）
             Rectangle {
                 visible: userPage.offlineMode
-                width: offlineBadgeText.width + 12
-                height: 16
-                radius: 8
+                width: offlineBadgeText.width + Theme.px(12)
+                height: Theme.px(16)
+                radius: Theme.px(8)
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.warning
 
@@ -141,9 +141,9 @@ Rectangle {
                 visible: !userPage.isLoggedIn
 
                 Rectangle {
-                    width: 48
-                    height: 48
-                    radius: 24
+                    width: Theme.px(48)
+                    height: Theme.px(48)
+                    radius: Theme.px(24)
                     color: Theme.bgTertiary
                     anchors.horizontalCenter: parent.horizontalCenter
 
@@ -168,7 +168,7 @@ Rectangle {
 
                 Rectangle {
                     width: parent.width
-                    height: 66
+                    height: Theme.px(66)
                     color: Theme.bgCard
                     radius: Theme.radiusLarge
                     border.color: Theme.borderLight
@@ -176,8 +176,8 @@ Rectangle {
 
                     Column {
                         anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 4
+                        anchors.margins: Theme.px(8)
+                        spacing: Theme.px(4)
 
                         Text {
                             text: "电脑浏览器访问以下地址登录："
@@ -188,14 +188,14 @@ Rectangle {
 
                         Rectangle {
                             width: parent.width
-                            height: 18
+                            height: Theme.px(18)
                             color: Theme.bgInput
                             radius: Theme.radiusSmall
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
-                                anchors.leftMargin: 6
+                                anchors.leftMargin: Theme.px(6)
                                 text: "http://词典笔IP:8667/verify.html"
                                 color: Theme.primary
                                 font.pixelSize: Theme.fontTiny
@@ -222,7 +222,7 @@ Rectangle {
                 // ══ 用户信息卡片 ══
                 Rectangle {
                     width: parent.width
-                    height: 96
+                    height: Theme.px(96)
                     color: Theme.bgCard
                     radius: Theme.radiusLarge
                     border.color: Theme.borderLight
@@ -230,17 +230,17 @@ Rectangle {
 
                     Column {
                         anchors.fill: parent
-                        anchors.margins: 10
+                        anchors.margins: Theme.px(10)
 
                         Row {
                             width: parent.width
-                            spacing: 10
+                            spacing: Theme.px(10)
 
                             // 头像
                             Rectangle {
-                                width: 48
-                                height: 48
-                                radius: 24
+                                width: Theme.px(48)
+                                height: Theme.px(48)
+                                radius: Theme.px(24)
                                 clip: true
                                 color: Theme.bgTertiary
                                 anchors.verticalCenter: parent.verticalCenter
@@ -252,8 +252,8 @@ Rectangle {
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     cache: true
-                                    sourceSize.width: 96
-                                    sourceSize.height: 96
+                                    sourceSize.width: Theme.px(96)
+                                    sourceSize.height: Theme.px(96)
                                 }
 
                                 Text {
@@ -269,14 +269,14 @@ Rectangle {
 
                             // 昵称 + 等级 + VIP
                             Column {
-                                width: parent.width - 58
-                                spacing: 3
+                                width: parent.width - Theme.px(58)
+                                spacing: Theme.px(3)
                                 anchors.verticalCenter: parent.verticalCenter
 
                                 // 昵称行
                                 Row {
                                     width: parent.width
-                                    spacing: 6
+                                    spacing: Theme.px(6)
 
                                     Text {
                                         width: parent.width
@@ -295,9 +295,9 @@ Rectangle {
                                     Rectangle {
                                         id: levelBadge
                                         visible: userPage.userLevel && userPage.userLevel.level
-                                        width: levelText.width + 10
-                                        height: 14
-                                        radius: 7
+                                        width: levelText.width + Theme.px(10)
+                                        height: Theme.px(14)
+                                        radius: Theme.px(7)
                                         color: Theme.withAlpha(Theme.primary, 0.15)
                                         anchors.verticalCenter: parent.verticalCenter
 
@@ -316,9 +316,9 @@ Rectangle {
                                     Rectangle {
                                         id: vipBadge
                                         visible: userPage.isVip
-                                        width: vipText.width + 10
-                                        height: 14
-                                        radius: 7
+                                        width: vipText.width + Theme.px(10)
+                                        height: Theme.px(14)
+                                        radius: Theme.px(7)
                                         color: "#D4AF37"
                                         anchors.verticalCenter: parent.verticalCenter
 
@@ -348,7 +348,7 @@ Rectangle {
                                 // 数据统计：关注 / 粉丝 / 累计听歌
                                 Row {
                                     width: parent.width
-                                    spacing: 4
+                                    spacing: Theme.px(4)
 
                                     Text {
                                         width: parent.width / 3
@@ -399,7 +399,7 @@ Rectangle {
 
                     Rectangle {
                         width: parent.width
-                        height: 28
+                        height: Theme.px(28)
                         color: Theme.bgCard
                         radius: Theme.radiusMedium
                         border.color: Theme.borderLight
@@ -409,9 +409,9 @@ Rectangle {
 
                         Row {
                             anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            spacing: 8
+                            anchors.leftMargin: Theme.px(10)
+                            anchors.rightMargin: Theme.px(10)
+                            spacing: Theme.px(8)
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -452,7 +452,7 @@ Rectangle {
                 // ══ 离线模式开关（开启后用户信息走本地缓存，联网后自动更新）══
                 Rectangle {
                     width: parent.width
-                    height: 28
+                    height: Theme.px(28)
                     color: Theme.bgCard
                     radius: Theme.radiusMedium
                     border.color: userPage.offlineMode ? Theme.warning : Theme.borderLight
@@ -462,15 +462,15 @@ Rectangle {
 
                     Row {
                         anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 8
+                        anchors.leftMargin: Theme.px(10)
+                        anchors.rightMargin: Theme.px(10)
+                        spacing: Theme.px(8)
 
                         // 图标徽标（纯文本，避免机型缺字形）
                         Rectangle {
-                            width: 20
-                            height: 20
-                            radius: 10
+                            width: Theme.px(20)
+                            height: Theme.px(20)
+                            radius: Theme.px(10)
                             anchors.verticalCenter: parent.verticalCenter
                             color: userPage.offlineMode ? Theme.warning : Theme.withAlpha(Theme.primary, 0.15)
 
@@ -501,7 +501,7 @@ Rectangle {
                             font.pixelSize: Theme.fontTiny
                             font.family: Theme.fontFamily
                             elide: Text.ElideRight
-                            width: Math.min(150, implicitWidth)
+                            width: Math.min(Theme.px(150), implicitWidth)
                         }
                     }
 
@@ -527,24 +527,24 @@ Rectangle {
 
                     ListView {
                         width: parent.width
-                        height: Math.min(userPage.userPlaylists.length * 38, 152)
+                        height: Math.min(userPage.userPlaylists.length * Theme.px(38), Theme.px(152))
                         clip: true
                         model: userPage.userPlaylists
 
                         delegate: Rectangle {
                             width: parent.width
-                            height: 36
+                            height: Theme.px(36)
                             color: index % 2 === 0 ? Theme.bgCard : Theme.bgSecondary
                             radius: Theme.radiusSmall
 
                             Row {
                                 anchors.fill: parent
-                                anchors.margins: 6
-                                spacing: 8
+                                anchors.margins: Theme.px(6)
+                                spacing: Theme.px(8)
 
                                 Rectangle {
-                                    width: 24
-                                    height: 24
+                                    width: Theme.px(24)
+                                    height: Theme.px(24)
                                     radius: Theme.radiusSmall
                                     clip: true
                                     color: Theme.bgTertiary
@@ -556,8 +556,8 @@ Rectangle {
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
                                         cache: true
-                                        sourceSize.width: 48
-                                        sourceSize.height: 48
+                                        sourceSize.width: Theme.px(48)
+                                        sourceSize.height: Theme.px(48)
                                     }
                                 }
 
@@ -568,7 +568,7 @@ Rectangle {
                                     font.pixelSize: Theme.fontTiny
                                     font.family: Theme.fontFamily
                                     elide: Text.ElideRight
-                                    width: parent.width - 40
+                                    width: parent.width - Theme.px(40)
                                 }
                             }
 

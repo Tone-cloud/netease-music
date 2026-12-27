@@ -42,20 +42,20 @@ Rectangle {
 
         Rectangle {
             width: parent.width
-            height: 1
+            height: Theme.px(1)
             anchors.bottom: parent.bottom
             color: Theme.borderLight
         }
 
         Row {
             anchors.fill: parent
-            anchors.leftMargin: 6
-            anchors.rightMargin: 6
-            spacing: 4
+            anchors.leftMargin: Theme.px(6)
+            anchors.rightMargin: Theme.px(6)
+            spacing: Theme.px(4)
 
             Rectangle {
-                width: 22
-                height: 22
+                width: Theme.px(22)
+                height: Theme.px(22)
                 anchors.verticalCenter: parent.verticalCenter
                 color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                 radius: Theme.radiusSmall
@@ -72,7 +72,7 @@ Rectangle {
                 MouseArea {
                     id: backMouse
                     anchors.fill: parent
-                    anchors.margins: -3
+                    anchors.margins: Theme.px(-3)
                     onClicked: toplistPage.backClicked()
                 }
             }
@@ -96,12 +96,12 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
-        cacheBuffer: 200
+        cacheBuffer: Theme.px(200)
         model: toplistPage.toplists
 
         delegate: Rectangle {
             width: toplistList.width
-            height: 34
+            height: Theme.px(34)
             color: index % 2 === 0 ? Theme.bgPrimary : Theme.bgCard
 
             scale: itemMouse.pressed ? 0.98 : 1.0
@@ -109,9 +109,9 @@ Rectangle {
 
             Row {
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 8
+                anchors.leftMargin: Theme.px(10)
+                anchors.rightMargin: Theme.px(10)
+                spacing: Theme.px(8)
 
                 // 序号
                 Text {
@@ -121,15 +121,15 @@ Rectangle {
                     font.pixelSize: Theme.fontSmall
                     font.bold: index < 3
                     font.family: Theme.fontFamily
-                    width: 16
+                    width: Theme.px(16)
                     horizontalAlignment: Text.AlignHCenter
                 }
 
                 // 榜单信息
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 40
-                    spacing: 0
+                    width: parent.width - Theme.px(40)
+                    spacing: Theme.px(0)
 
                     Text {
                         text: modelData.name

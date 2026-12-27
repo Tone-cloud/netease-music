@@ -1,9 +1,9 @@
 {
     "id": "com.netease.music",
     "name": "网易云音乐",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "author": "Tone-cloud",
-    "description": "词典笔网易云音乐客户端：Go 后端 + 系统播放器 + QML 前端，支持极简登录/搜索/歌单/私人FM/歌词/批量下载/离线缓存",
+    "description": "为有道词典笔 2/3 代触摸屏设计的网易云音乐客户端：插件进程内 C++ 后端 + 系统播放器 + QML 前端",
     "icon": "file:///userdisk/PenMods/plugins/com.netease.music/icon.png",
     "main_qml": "qml/main.qml",
     "main_so": "libnetease_player.so"

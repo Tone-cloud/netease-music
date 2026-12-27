@@ -35,20 +35,20 @@ Rectangle {
 
         Rectangle {
             width: parent.width
-            height: 1
+            height: Theme.px(1)
             anchors.bottom: parent.bottom
             color: Theme.borderLight
         }
 
         Row {
             anchors.fill: parent
-            anchors.leftMargin: 6
-            anchors.rightMargin: 6
-            spacing: 4
+            anchors.leftMargin: Theme.px(6)
+            anchors.rightMargin: Theme.px(6)
+            spacing: Theme.px(4)
 
             Rectangle {
-                width: 22
-                height: 22
+                width: Theme.px(22)
+                height: Theme.px(22)
                 anchors.verticalCenter: parent.verticalCenter
                 color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                 radius: Theme.radiusSmall
@@ -65,7 +65,7 @@ Rectangle {
                 MouseArea {
                     id: backMouse
                     anchors.fill: parent
-                    anchors.margins: -3
+                    anchors.margins: Theme.px(-3)
                     onClicked: localPage.backClicked()
                 }
             }
@@ -83,8 +83,8 @@ Rectangle {
 
             // 刷新按钮
             Rectangle {
-                width: 22
-                height: 22
+                width: Theme.px(22)
+                height: Theme.px(22)
                 anchors.verticalCenter: parent.verticalCenter
                 color: refreshMouse.pressed ? Theme.withAlpha(Theme.primary, 0.2) : "transparent"
                 radius: Theme.radiusSmall
@@ -100,7 +100,7 @@ Rectangle {
                 MouseArea {
                     id: refreshMouse
                     anchors.fill: parent
-                    anchors.margins: -3
+                    anchors.margins: Theme.px(-3)
                     onClicked: localPage.refresh()
                 }
             }
@@ -111,14 +111,14 @@ Rectangle {
     Rectangle {
         id: statsBar
         width: parent.width
-        height: 20
+        height: Theme.px(20)
         color: Theme.bgSecondary
         anchors.top: topBar.bottom
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
             anchors.left: parent.left
-            anchors.leftMargin: 10
+            anchors.leftMargin: Theme.px(10)
             text: localPage.loading ? "扫描中..."
                   : (localPage.offlineMode ? "离线模式 · 共 " + localPage.files.length + " 首（未连接服务）"
                                            : "共 " + localPage.files.length + " 首")
@@ -149,13 +149,13 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
-        cacheBuffer: 200
+        cacheBuffer: Theme.px(200)
         visible: localPage.files.length > 0
         model: localPage.rows
 
         delegate: Rectangle {
             width: fileList.width
-            height: modelData.isHeader === true ? 30 : 34
+            height: modelData.isHeader === true ? Theme.px(30) : Theme.px(34)
             color: modelData.isHeader === true ? Theme.bgSecondary
                                                : (index % 2 === 0 ? Theme.bgPrimary : Theme.bgCard)
 
@@ -166,9 +166,9 @@ Rectangle {
             Row {
                 visible: modelData.isHeader === true
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 6
+                anchors.leftMargin: Theme.px(10)
+                anchors.rightMargin: Theme.px(10)
+                spacing: Theme.px(6)
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -185,7 +185,7 @@ Rectangle {
                     font.bold: true
                     font.family: Theme.fontFamily
                     elide: Text.ElideRight
-                    width: parent.width - 60
+                    width: parent.width - Theme.px(60)
                 }
 
                 Text {
@@ -200,15 +200,15 @@ Rectangle {
             Row {
                 visible: modelData.isHeader !== true
                 anchors.fill: parent
-                anchors.leftMargin: 10
-                anchors.rightMargin: 10
-                spacing: 8
+                anchors.leftMargin: Theme.px(10)
+                anchors.rightMargin: Theme.px(10)
+                spacing: Theme.px(8)
 
                 // 音乐图标
                 Rectangle {
-                    width: 24
-                    height: 24
-                    radius: 4
+                    width: Theme.px(24)
+                    height: Theme.px(24)
+                    radius: Theme.px(4)
                     color: Theme.withAlpha(Theme.primary, 0.15)
                     anchors.verticalCenter: parent.verticalCenter
 
@@ -224,8 +224,8 @@ Rectangle {
                 // 文件信息
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 74
-                    spacing: 0
+                    width: parent.width - Theme.px(74)
+                    spacing: Theme.px(0)
 
                     Text {
                         text: modelData.name
@@ -236,7 +236,7 @@ Rectangle {
                         width: parent.width
                     }
                     Row {
-                        spacing: 4
+                        spacing: Theme.px(4)
                         Text {
                             text: modelData.sizeStr + "  " + modelData.ext.toUpperCase()
                             color: Theme.textTertiary
@@ -257,9 +257,9 @@ Rectangle {
                 // 删除按钮（离线模式隐藏：删除走 server，离线不可用）
                 Rectangle {
                     visible: !localPage.offlineMode
-                    width: 28
-                    height: 28
-                    radius: 6
+                    width: Theme.px(28)
+                    height: Theme.px(28)
+                    radius: Theme.px(6)
                     color: delMouse.pressed ? Theme.withAlpha(Theme.error, 0.3) : "transparent"
                     anchors.verticalCenter: parent.verticalCenter
 
@@ -274,7 +274,7 @@ Rectangle {
                     MouseArea {
                         id: delMouse
                         anchors.fill: parent
-                        anchors.margins: -3
+                        anchors.margins: Theme.px(-3)
                         onClicked: {
                             localPage.selectedPath = modelData.path
                             deleteConfirm.visible = true
@@ -308,9 +308,9 @@ Rectangle {
         z: 100
 
         Rectangle {
-            width: 240
-            height: 80
-            radius: 8
+            width: Theme.px(240)
+            height: Theme.px(80)
+            radius: Theme.px(8)
             color: Theme.bgCard
             anchors.centerIn: parent
             border.color: Theme.borderLight
@@ -320,8 +320,8 @@ Rectangle {
 
             Column {
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 10
+                anchors.margins: Theme.px(12)
+                spacing: Theme.px(10)
 
                 Text {
                     text: "确定删除这首歌曲？"
@@ -333,12 +333,12 @@ Rectangle {
 
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 16
+                    spacing: Theme.px(16)
 
                     Rectangle {
-                        width: 70
-                        height: 24
-                        radius: 4
+                        width: Theme.px(70)
+                        height: Theme.px(24)
+                        radius: Theme.px(4)
                         color: Theme.bgTertiary
 
                         Text {
@@ -356,9 +356,9 @@ Rectangle {
                     }
 
                     Rectangle {
-                        width: 70
-                        height: 24
-                        radius: 4
+                        width: Theme.px(70)
+                        height: Theme.px(24)
+                        radius: Theme.px(4)
                         color: Theme.error
 
                         Text {

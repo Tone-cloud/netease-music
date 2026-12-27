@@ -1,7 +1,7 @@
 #include "NeteasePlayer.h"
 #include <QDebug>
-#include <QProcess>
-#include <QUrl>
+#include <QByteArray>
+#include <QVector>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -235,14 +235,9 @@ static bool hasSystemPlayerSymbols() {
     return true;
 }
 
-NeteasePlayer::NeteasePlayer(QObject *parent)
-    : QObject(parent) {
-    m_networkManager = new QNetworkAccessManager(this);
-}
+NeteasePlayer::NeteasePlayer(QObject *parent) : QObject(parent) {}
 
-NeteasePlayer::~NeteasePlayer() {
-    stop();
-}
+NeteasePlayer::~NeteasePlayer() { stop(); }
 
 void NeteasePlayer::play(const QString &source) {
     qDebug() << "[NeteasePlayer] play called, source:" << source;
@@ -251,74 +246,19 @@ void NeteasePlayer::play(const QString &source) {
         return;
     }
     stop();
-
     m_source = source;
     m_errorString.clear();
 
-    // 如果是网络 URL，先通过 Go server 下载缓存到本地，再播放本地文件
-    // FFmpeg 直接播放 HTTP 流有问题（Invalid data found when processing input）
     if (source.startsWith("http://") || source.startsWith("https://")) {
-        QUrl qurl(source);
-        QByteArray encoded = qurl.toEncoded(QUrl::FullyEncoded);
-        QString cacheUrl = QString("http://127.0.0.1:8002/cache?url=%1").arg(QString::fromUtf8(encoded));
-        qDebug() << "[NeteasePlayer] requesting cache:" << cacheUrl;
-
-        QUrl reqUrl(cacheUrl);
-        QNetworkRequest request(reqUrl);
-        m_cacheReply = m_networkManager->get(request);
-        connect(m_cacheReply, &QNetworkReply::finished, this, &NeteasePlayer::onCacheReply);
+        // v2.0.0 起后端在插件进程内，不再有 Go server 的 /cache 拉流接口；
+        // 播放统一走「先下载到本地再交给系统播放器」。
+        m_errorString = QStringLiteral("请先下载歌曲再播放");
+        emit errorOccurred(m_errorString);
         return;
     }
 
-    // 设备上只有系统播放器，不再走内置 QAudioOutput 解码器分支
+    // 设备上只有系统播放器（宿主自带），不走内置解码器分支
     playWithSystemPlayer(source);
-}
-
-void NeteasePlayer::onCacheReply() {
-    if (!m_cacheReply) return;
-    QNetworkReply *reply = m_cacheReply;
-    m_cacheReply = nullptr;
-
-    if (reply->error() != QNetworkReply::NoError) {
-        m_errorString = "缓存下载失败: " + reply->errorString();
-        qWarning() << "[NeteasePlayer] cache request failed:" << reply->errorString();
-        emit errorOccurred(m_errorString);
-        reply->deleteLater();
-        return;
-    }
-
-    QByteArray data = reply->readAll();
-    reply->deleteLater();
-
-    // 解析 JSON 响应，获取本地文件路径
-    QJsonDocument doc = QJsonDocument::fromJson(data);
-    if (doc.isNull() || !doc.isObject()) {
-        m_errorString = "缓存响应解析失败";
-        qWarning() << "[NeteasePlayer] cache response parse failed:" << data;
-        emit errorOccurred(m_errorString);
-        return;
-    }
-
-    QJsonObject obj = doc.object();
-    if (obj.value("code").toInt() != 200) {
-        m_errorString = "缓存下载失败: " + obj.value("msg").toString();
-        qWarning() << "[NeteasePlayer] cache error:" << data;
-        emit errorOccurred(m_errorString);
-        return;
-    }
-
-    QString localPath = obj.value("path").toString();
-    bool cached = obj.value("cached").toBool();
-    qDebug() << "[NeteasePlayer] cache ready, local path:" << localPath << "cached:" << cached;
-
-    if (localPath.isEmpty()) {
-        m_errorString = "缓存路径为空";
-        emit errorOccurred(m_errorString);
-        return;
-    }
-
-    // 只使用系统播放器：缓存完本地文件后继续通过原生播放器播放
-    playWithSystemPlayer(localPath);
 }
 
 void NeteasePlayer::stop() {
@@ -331,21 +271,6 @@ void NeteasePlayer::setPlaying(bool p) {
     if (m_playing != p) {
         m_playing = p;
     }
-}
-
-void NeteasePlayer::startServer(const QString &path) {
-    if (path.isEmpty()) return;
-    // 先杀掉旧进程（QML 侧只在 /ping 失败后才会调用本函数，避免误杀正在下载的服务）
-    QProcess::execute("pkill", QStringList() << "-f" << path);
-    // 确保有执行权限，然后启动。输出写日志，便于 adb shell 排查启动失败。
-    QString cmd = QString("chmod +x '%1' && '%1' >>/tmp/netease-server.log 2>&1").arg(path);
-    bool ok = QProcess::startDetached("sh", QStringList() << "-c" << cmd);
-    qInfo() << "Started server:" << path << "success:" << ok;
-}
-
-void NeteasePlayer::execDetached(const QString &cmd) {
-    if (cmd.isEmpty()) return;
-    QProcess::startDetached("sh", QStringList() << "-c" << cmd);
 }
 
 // 宿主按文件后缀选择解码路径；非 .mp3 文件需要给宿主一个 <原名>.mp3 的软链接，

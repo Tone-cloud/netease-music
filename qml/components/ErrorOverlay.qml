@@ -25,7 +25,7 @@ Rectangle {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(parent.width * 0.85, 260)
+        width: Math.min(parent.width * 0.85, Theme.px(260))
         height: errorCol.height + Theme.spacingLarge * 2
         radius: Theme.radiusXL
         color: Theme.bgCard
@@ -41,7 +41,7 @@ Rectangle {
             Text {
                 text: "⚠"
                 color: Theme.error
-                font.pixelSize: 20
+                font.pixelSize: Theme.sp(20)
                 anchors.horizontalCenter: parent.horizontalCenter
             }
 
@@ -64,7 +64,7 @@ Rectangle {
 
                 // 重试按钮
                 Rectangle {
-                    width: 60
+                    width: Theme.px(60)
                     height: Theme.buttonHeight
                     radius: Theme.radiusRound
                     color: retryArea.pressed ? Theme.primaryDark : Theme.primary
@@ -91,7 +91,7 @@ Rectangle {
 
                 // 关闭按钮
                 Rectangle {
-                    width: 60
+                    width: Theme.px(60)
                     height: Theme.buttonHeight
                     radius: Theme.radiusRound
                     color: dismissArea.pressed ? Theme.bgTertiary : "transparent"

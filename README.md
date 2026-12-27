@@ -1,60 +1,56 @@
-﻿# 网易云音乐 - 词典笔插件 v1.1.0
+﻿# 网易云音乐 - 词典笔插件 v2.0.0
 
-为有道词典笔（YDP02x，PenMods 框架）开发的网易云音乐第三方客户端。
+为有道词典笔（PenMods 框架）开发的网易云音乐第三方客户端，支持 2 代（YDP02X，`320×170`）
+与 3 代（YDP03X，`800×254`）触摸屏。
+
+> v2.0.0 按 BiliPocket v2.0.0 的思路重构：**后端整体迁入 C++ 插件进程内运行**，
+> 不再需要外部 Go `server` 进程；界面改为按屏幕尺寸自适应的双屏布局，不再内置 15MB 字体文件。
 
 ## 架构
 
 ```
 ┌─────────────────────────────────────────────┐
-│                   QML 前端                    │
-│  (首页/搜索/歌单/播放器/用户/下载)            │
+│                qml/ (QtQuick 2.12)           │
+│  首页 / 搜索 / 歌单 / 播放器 / 个人中心 / 本地   │
 ├─────────────────────────────────────────────┤
-│  libnetease_player.so (C++ QML 插件)         │
-│  调用词典笔系统播放器播放                      │
-│  自动 chmod +x 启动 server                   │
-│  系统播放器状态轮询（自动切歌）                │
+│  libnetease_player.so（单文件，插件进程内）      │
+│  ├─ NeteaseApi (QML 的 ApiClient)             │
+│  │   ├─ NeteaseWeapi  weapi 加密 / CookieJar   │
+│  │   ├─ NeteaseDownloads  下载 / 批量队列       │
+│  │   ├─ LocalLibrary  本地音乐 / 搜索历史       │
+│  │   ├─ NeteaseOfflineStore 离线缓存            │
+│  │   └─ NeteaseLoginServer  :8667 浏览器登录页  │
+│  └─ NeteasePlayer  桥接宿主系统播放器 + 状态轮询  │
 ├─────────────────────────────────────────────┤
-│  server (Go, linux/arm64)                    │
-│  网易云 weapi 加密代理 / 登录态 / 下载 / 缓存  │
-│  主服务: 127.0.0.1:8002                      │
-│  登录服务: 0.0.0.0:8667 (外部浏览器访问)      │
+│ QNetworkAccessManager ──HTTPS──▶ music.163.com│
+│ 宿主系统播放器（播放 /userdisk/Music/netease）   │
 └─────────────────────────────────────────────┘
 ```
 
+- **没有外部进程**：接口请求、登录、下载、缓存、搜索历史全部在插件 .so 内完成。
+- 下载先写临时文件再 `rename`，失败不留半截文件；播放仍交给宿主系统播放器（含 `.lrc` 歌词）。
+- 旧的 `go_server/` 只保留作参考实现，不参与构建、打包和运行。
+
 ## 功能
 
-### 核心功能
-- ✅ **极简登录** — 只需粘贴 `MUSIC_U` 一个值，无需二维码/手机验证
-- ✅ 搜索歌曲/歌手
-- ✅ 推荐歌单 / 排行榜（热门/欧美/ACG/民谣/韩语）/ 每日推荐
-- ✅ **私人 FM** — 自动连播，无歌单列表，一首接一首
-- ✅ 歌单详情 / 播放全部
-- ✅ 系统播放器播放（调用词典笔自带音乐播放器）
-- ✅ 歌词同步显示
-- ✅ 播放控制（上一首/下一首/自动切歌）
-- ✅ **歌曲缓存** — 播放前自动下载到本地，支持离线播放
-- ✅ **批量下载** — 一键下载整个歌单（下载原子写入，断网不会留下损坏文件）
-- ✅ 单首下载 / 下载管理 / 本地播放
-- ✅ 本地音乐删除
-- ✅ 个人中心 / 我的歌单 / 退出登录
-- ✅ 搜索历史持久化
-- ✅ 每日签到
+- ✅ **极简登录**：浏览器打开 `http://词典笔IP:8667/verify.html`，粘贴 `MUSIC_U`
+- ✅ 搜索歌曲 / 歌手，搜索历史（最多 20 条，持久化）
+- ✅ 推荐歌单 / 每日推荐 / 排行榜 / 私人 FM
+- ✅ 歌单详情 / 播放全部 / 批量下载
+- ✅ 下载（含同名 `.lrc`）、缓存列表、本地音乐分组浏览 / 删除
+- ✅ 播放结束自动续播下一首已下载歌曲（离开播放页也生效）
+- ✅ 离线模式（缓存登录态 / 歌单 / 用户信息 / 等级）、未登录也能播本地已下载歌曲
+- ✅ 双屏自适应：320×170（2 代）与 800×254（3 代）使用同一套 `Theme` 令牌
 
 ## 安装
 
-### 1. 获取插件包
+1. 从 GitHub Actions 的 `com.netease.music` 产物（或 Releases）下载 `com.netease.music.zip`。
+2. 解压到 `/userdisk/PenMods/plugins/`，得到：
 
-从 GitHub Actions 的 `com.netease.music` 产物下载 `com.netease.music.zip`，或自行编译（见下方）。
-
-### 2. 安装插件
-
-把 zip 解压到 `/userdisk/PenMods/plugins/`，得到：
-
-```
+```text
 /userdisk/PenMods/plugins/com.netease.music/
+├── libnetease_player.so
 ├── metadata.json
-├── libnetease_player.so    ← GitHub Actions 编译产物
-├── server                  ← Go server（aarch64 静态）
 ├── icon.png
 └── qml/
     ├── main.qml
@@ -62,131 +58,72 @@
     └── pages/
 ```
 
-3. 在 PenMods 插件管理中启用「网易云音乐」
-4. 重启词典笔
-5. 打开插件，首页显示「已连接」表示 server 正常
+3. 在 PenMods 插件管理中启用「网易云音乐」，重启词典笔。
+4. 从 v1.x 升级：保留原目录里的 `cookies.json`、`user_cache.json`，
+   覆盖其余文件；旧的 `server` 可执行文件可以删除（v2.0.0 不再使用）。
 
-> 插件目录名可以不是 `com.netease.music`：QML 会从自身路径推导 server 位置。
-> 但 `metadata.json` 的 `icon` 是绝对路径，若改了目录名请同步修改。
+> `cookies.json` / `user_cache.json` 保存在插件目录；歌曲在 `/userdisk/Music/netease/`，
+> 与旧版完全兼容，升级不丢登录与已下载歌曲。
 
-### 3. 登录
+## 登录
 
-1. 在电脑浏览器访问 `http://词典笔IP:8667/verify.html`
-2. 打开 Cookie-Editor 扩展，找到网易云音乐域名下的 `MUSIC_U`，复制值并粘贴到登录页
-3. 登录成功后插件自动识别
+1. 确认电脑与词典笔在同一 WiFi。
+2. 浏览器访问 `http://词典笔IP:8667/verify.html`。
+3. 从浏览器 Cookie-Editor 复制网易云 `MUSIC_U` 的值，粘贴并导入。
+4. 回到插件即可自动识别登录态。
 
-> 登录服务监听 `0.0.0.0:8667`，允许外部浏览器访问；主 API 服务监听 `127.0.0.1:8002`，更安全。
+登录页服务跑在插件进程内（`QTcpServer`），只监听 8667 端口；主接口不再暴露任何本地 HTTP 端口。
 
-## 编译说明
+## 双屏适配
 
-### Go server
+- `qml/main.qml` 按根容器实际宽高同步 `Theme.screenW / screenH / s`（`s = 高度 / 170`）。
+- 界面尺寸统一使用 `Theme.px() / Theme.py() / Theme.sp()` 与 `Theme.font*` 令牌；
+  320×170 下 `s = 1`，与旧版逐像素一致；800×254 下 `s ≈ 1.49`。
+- 不再加载 `msyh.ttf`，字体使用宿主 `qmlGlobal.fontFamily`，缺失时回退 `sans-serif`。
 
-```powershell
-pwsh -File .\build_server.ps1
-```
-
-或手动：
-
-```bash
-cd go_server
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../server .
-```
-
-### C++ 播放器插件
+## 编译
 
 依赖：
-- Qt 5.15.2 for aarch64（词典笔专用，来自 `Lyrecoul/qt-5.15.2-for-aarch64-dictpen-linux`）
+- Qt 5.15.2 for aarch64（词典笔专用，`Lyrecoul/qt-5.15.2-for-aarch64-dictpen-linux`）
 - `aarch64-dictpen-linux-gnu-gcc` 工具链
+- C++17（qmake 工程：根目录 `netease.pro`）
 
-推送代码到 `main` 后 GitHub Actions 会自动：
-1. 编译 `libnetease_player.so`
-2. 编译 arm64 `server`
-3. 打包出可直接安装的 `com.netease.music.zip`
-
-在 Actions 页面下载 `com.netease.music` 产物即可。
-
-### 本地打包
-
-```powershell
-# 1. 把 Actions 产出的 libnetease_player.so 放到 build\
-# 2. 生成 server（若已有 go_server\server_arm 可跳过）
-pwsh -File .\build_server.ps1
-# 3. 打包
-pwsh -File .\package.ps1
+```bash
+qmake netease.pro
+make -j$(nproc)          # 产出 build/libnetease_player.so
+./build.sh               # 打包 com.netease.music.zip
 ```
 
-Linux / WSL 下可用 `./build.sh`（与参考插件 qqmusic 的构建方式一致）。
+推送代码到 `main` 后 GitHub Actions 会：
+1. 先在宿主上编译运行 `tests/crypto_test.cpp`（weapi AES/RSA 与旧 Go 实现逐字节对照）
+2. 交叉编译 `build/libnetease_player.so`（验证 AArch64 与导出符号 `init_plugin/attach_engine/destroy_plugin`）
+3. 打包并上传 `com.netease.music.zip`
+
+Windows 下可用 `pwsh -File .\package.ps1` 打包（需要 `build\libnetease_player.so`）。
 
 ## 故障排查
 
-### 插件打不开 / server 启动失败
-- 插件启动时会自动执行 `chmod +x server`，无需手动操作
-- 查看 server 日志：`adb shell cat /tmp/netease-server.log`
-- 确认 .so 是 linux/arm64 架构（用 `file` 命令检查）
-- 确认已登录（`MUSIC_U` 有效）、网络可用
+- 插件日志：`adb logcat | grep -E 'NeteasePlugin|NeteaseApi|weapi|login|download'`
+- 浏览器登录页打不开：确认 8667 未被占用；插件加载后 `[login] browser login page ...` 日志会出现
+- 无法播放：先下载歌曲；部分歌曲需要 VIP
+- 播完自动切歌异常：检查日志里的 `[NeteasePlayer] ... playState=`（宿主枚举 `0=PLAYING 1=PAUSED 2=STOPPED`）
+- 下载失败：查看 `[batch]` / `[download]` 日志与 `/userdisk/Music/netease/` 下是否有残留 `.part-*`
 
-### 无法播放歌曲
-- 部分歌曲需要 VIP 权限，会提示「无法播放（可能需要 VIP）」
-- 播放走系统播放器，请确认歌曲已下载（播放页会提示）
-- 检查 `/userdisk/Music/netease/` 下文件是否完整
+## 数据目录
 
-### 播放完不自动切歌
-- v1.1.0 修正了宿主 `PlayState` 枚举映射（`0=PLAYING / 1=PAUSED / 2=STOPPED`），
-  旧版本会把「播放中」当成「已停止」，导致自动续播失效。
-
-### 登录页面打不开
-- 确认电脑和词典笔在同一 WiFi 网络
-- 访问地址：`http://词典笔IP:8667/verify.html`
-
-### 下载失败
-- 批量下载进度显示在歌单页面顶部
-- 已下载的歌曲保存在 `/userdisk/Music/netease/`
-- 缓存文件保存在 `/userdisk/Music/netease/cache/`
-- 下载先写临时文件再改名，失败不会留下半截文件
-
-## API 接口（Go server）
-
-| 路径 | 方法 | 说明 |
-|------|------|------|
-| `/ping` | GET | 健康检查（返回 `api` 版本，供 QML 重启旧后台进程） |
-| `/search?keywords=xxx` | GET | 搜索 |
-| `/song/url?id=xxx` | GET | 获取播放地址 |
-| `/lyric?id=xxx` | GET | 歌词 |
-| `/lyric/file?path=xxx` | GET | 读取本地同名 .lrc |
-| `/playlist/detail?id=xxx` | GET | 歌单详情 |
-| `/recommend/resource` | GET | 推荐歌单 |
-| `/recommend/songs` | GET | 每日推荐 |
-| `/toplist` | GET | 排行榜列表 |
-| `/top/list?id=xxx` | GET | 排行榜详情 |
-| `/personal_fm` | GET | 私人 FM |
-| `/login/status` | GET | 当前登录状态 |
-| `/logout` | GET | 退出登录 |
-| `/offline/mode` | GET/POST | 离线模式开关 |
-| `/user/playlist?uid=xxx` | GET | 用户歌单 |
-| `/user/detail?uid=xxx` | GET | 用户详情 |
-| `/user/level` | GET | 用户等级 |
-| `/cache?url=xxx` | GET | 缓存歌曲到本地 |
-| `/download?id=xxx&name=xxx&artist=xxx&downloadLrc=1` | GET | 单首下载 |
-| `/downloads` | GET | 下载列表 |
-| `/download/batch/start` | POST | 批量下载开始 |
-| `/download/batch/status` | GET | 批量下载进度 |
-| `/download/batch/cancel` | POST | 取消批量下载 |
-| `/search/history` | GET/POST/DELETE | 搜索历史 |
-| `/local/list` | GET | 本地歌曲列表 |
-| `/local/delete` | POST | 删除本地歌曲 |
-| `/login` | GET | 极简登录页（浏览器访问） |
-| `/cookies/import` | POST | 导入 MUSIC_U 登录 |
-
-## 技术栈
-
-- **C++ 插件**：Qt 5.15，符号解析调用词典笔系统播放器 API，自动启动 Go server
-- **Go server**：Go 1.24，标准库 net/http，网易云 weapi 加密（AES-128-CBC + RSA）
-- **QML 前端**：QtQuick 2.12，320x170 触摸屏适配
-- **编译**：qmake + GitHub Actions 交叉编译（C++ / Go），本地打包
+| 路径 | 内容 |
+|------|------|
+| `/userdisk/Music/netease/` | 下载的歌曲、同名 `.lrc` 与 `.json` 元数据 |
+| `/userdisk/Music/netease/<歌单名>/` | 歌单批量下载的歌曲 |
+| `/userdisk/Music/netease/cache/` | 缓存目录（7 天自动清理） |
+| `/userdisk/Music/netease/search_history.json` | 搜索历史 |
+| `<插件目录>/cookies.json` | 登录 Cookie（MUSIC_U 等） |
+| `<插件目录>/user_cache.json` | 离线缓存与离线模式开关 |
+| `/userdata/PenMods/netease-audiolinks/` | 非 mp3 文件交给系统播放器的临时 `.mp3` 软链接 |
 
 ## 更新记录
 
-见 [CHANGELOG.md](CHANGELOG.md)。
+见 [CHANGELOG.md](CHANGELOG.md)（v1.x 的历史记录在 `网易云插件界面优化说明.md`）。
 
 ## License
 

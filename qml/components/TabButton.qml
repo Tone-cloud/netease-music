@@ -2,8 +2,8 @@ import QtQuick 2.12
 
 Rectangle {
     id: root
-    width: 48
-    height: 20
+    width: Theme.px(48)
+    height: Theme.px(20)
     radius: Theme.radiusRound
     color: mouseArea.pressed ? Theme.withAlpha(Theme.primary, 0.45) : (selected ? Theme.withAlpha(Theme.primary, 0.22) : "transparent")
     border.width: 0
@@ -31,7 +31,7 @@ Rectangle {
     MouseArea {
         id: mouseArea
         anchors.fill: parent
-        anchors.margins: -4
+        anchors.margins: Theme.px(-4)
         onClicked: root.clicked()
     }
 }

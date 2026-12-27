@@ -2,8 +2,8 @@ import QtQuick 2.12
 
 Rectangle {
     id: root
-    width: 0
-    height: 44
+    width: Theme.px(0)
+    height: Theme.px(44)
     radius: Theme.radiusLarge
     clip: true
     // 兜底色：即使 gradient 不支持也显示品牌红，绝不出白框
@@ -39,15 +39,15 @@ Rectangle {
 
     Row {
         anchors.fill: parent
-        anchors.leftMargin: 10
-        anchors.rightMargin: 10
-        spacing: 8
+        anchors.leftMargin: Theme.px(10)
+        anchors.rightMargin: Theme.px(10)
+        spacing: Theme.px(8)
 
         // 圆形图标徽章
         Rectangle {
-            width: 26
-            height: 26
-            radius: 13
+            width: Theme.px(26)
+            height: Theme.px(26)
+            radius: Theme.px(13)
             color: "#26FFFFFF"
             anchors.verticalCenter: parent.verticalCenter
 
@@ -69,7 +69,7 @@ Rectangle {
             font.bold: true
             font.family: Theme.fontFamily
             elide: Text.ElideRight
-            width: parent.width - 34
+            width: parent.width - Theme.px(34)
             maximumLineCount: 1
         }
     }
@@ -77,7 +77,7 @@ Rectangle {
     MouseArea {
         id: mouseArea
         anchors.fill: parent
-        anchors.margins: -3
+        anchors.margins: Theme.px(-3)
         onClicked: root.clicked()
     }
 }

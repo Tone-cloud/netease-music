@@ -5,10 +5,23 @@ import "components"
 
 Rectangle {
     id: root
-    width: Theme.screenWidth
-    height: Theme.screenHeight
+    // 双屏适配（参考 BiliPocket v2.0.0）：按根容器实际宽高同步 Theme.screenW/H/s
+    width: parent && parent.width > 0 ? parent.width : Theme.designW
+    height: parent && parent.height > 0 ? parent.height : Theme.designH
     color: Theme.bgPrimary
     clip: true
+
+    property bool _metricsReady: false
+    function syncThemeMetrics() {
+        var w = width > 0 ? width : Theme.designW
+        var h = height > 0 ? height : Theme.designH
+        if (Theme.screenW !== w) Theme.screenW = w
+        if (Theme.screenH !== h) Theme.screenH = h
+        var nextScale = Math.max(0.5, h / Theme.designH)
+        if (Math.abs(Theme.s - nextScale) > 0.0001) Theme.s = nextScale
+    }
+    onWidthChanged: if (_metricsReady) syncThemeMetrics()
+    onHeightChanged: if (_metricsReady) syncThemeMetrics()
 
     signal backButtonClicked()
 
@@ -16,17 +29,6 @@ Rectangle {
     // 插件管理器创建页面时会注入 pluginName（见 PluginManager.qml 的 show()），
     // 这里声明出来避免 "Cannot assign to non-existent property" 警告。
     property string pluginName: ""
-    // 从 main.qml 自身 URL 推导插件目录，避免插件被装到非默认目录时 server 路径失效。
-    readonly property string pluginDir: {
-        var u = Qt.resolvedUrl(".").toString()
-        if (u.indexOf("file://") === 0) u = u.substring(7)
-        else if (u.indexOf("file:") === 0) u = u.substring(5)
-        if (u.length > 1 && u.charAt(u.length - 1) === "/") u = u.substring(0, u.length - 1)
-        return decodeURIComponent(u)
-    }
-    property string serverBin: pluginDir + "/server"
-    property string serverUrl: "http://127.0.0.1:8002"
-
     // ── 全局播放器 ──
     // 自动续播统一放在这里：PlayerPage 在离开页面时会被销毁，
     // 若由页面监听 finished，用户一边听歌一边翻其它页面就不会自动切歌。
@@ -44,7 +46,6 @@ Rectangle {
     property string currentPage: "home"
     property var pageStack: []
     property bool _animating: false
-    property bool serverStarting: false
     property bool loginCheckInProgress: false
     property var pageStateCache: ({})
 
@@ -57,7 +58,6 @@ Rectangle {
     property var userInfo: null
     property bool isLoggedIn: false
     property bool offlineMode: false   // 离线模式（登录态走本地缓存，联网后自动更新）
-    property string serverStatus: "启动中..."
     property var globalPlayer: player   // 避免与子页面 player 属性命名冲突
     property bool transferBusy: false
     property real transferProgress: 0
@@ -339,76 +339,27 @@ Rectangle {
         }
     }
 
-    // ── 启动 Go server ──
-    // 插件页每次打开都会重建，不能无条件 pkill 后重启：正在后台下载/播放时
-    // 重启 server 会中断任务。先 ping，只有连不上才启动。
-    function startServer() {
-        if (serverStarting) return
-        serverStarting = true
-        ApiClient.baseUrl = serverUrl
+    // ── 启动进程内后端 ──
+    // v2.0.0：后端随插件 .so 在进程内运行（attach_engine 已把 ApiClient 注入 QML 上下文），
+    // 不再拉起/重启外部 Go server，也不需要 baseUrl。
+    function startBackend() {
         ApiClient.ping(function(ok) {
-            if (ok) {
-                serverStatus = "已连接"
-                serverStarting = false
-                ApiClient.offlineMode(function(d) {
-                    if (d && d.code === 200) root.offlineMode = !!d.offline
-                })
-                checkLogin()
-                refreshHome()
-                loadDownloadedIds()
+            if (!ok) {
+                root.showToast("后端初始化失败")
                 return
             }
-            player.startServer(serverBin)
-            serverStatus = "服务启动中..."
-            serverCheckTimer.attempts = 0
-            serverCheckTimer.start()
+            ApiClient.offlineMode(function(d) {
+                if (d && d.code === 200) root.offlineMode = !!d.offline
+            })
+            checkLogin()
+            refreshHome()
+            loadDownloadedIds()
         })
     }
 
-    Timer {
-        id: serverCheckTimer
-        interval: 800
-        repeat: true
-        property int attempts: 0
-        onTriggered: {
-            attempts++
-            ApiClient.ping(function(ok) {
-                if (ok) {
-                    serverStatus = "已连接"
-                    serverCheckTimer.stop()
-                    serverStarting = false
-                    // 同步持久化的离线模式开关（用户上次手动设置过）
-                    ApiClient.offlineMode(function(d) {
-                        if (d && d.code === 200) root.offlineMode = !!d.offline
-                    })
-                    checkLogin()
-                    refreshHome()
-                    loadDownloadedIds()
-                }
-            })
-            if (attempts > 20) {
-                serverStatus = "连接超时"
-                serverCheckTimer.stop()
-                serverStarting = false
-                root.showToast("后端连接超时，请查看 /tmp/netease-server.log")
-            }
-        }
-    }
-
     function refreshHome() {
-        // 首页创建时 server 往往还没就绪，首次推荐请求会失败；
-        // server 连上后延迟补拉一次（HomePage 自己会做 loading 去重）。
-        homeReloadTimer.restart()
-    }
-
-    Timer {
-        id: homeReloadTimer
-        interval: 800
-        repeat: false
-        onTriggered: {
-            if (homeLoader.item && typeof homeLoader.item.loadRecommend === "function")
-                homeLoader.item.loadRecommend()
-        }
+        if (homeLoader.item && typeof homeLoader.item.loadRecommend === "function")
+            homeLoader.item.loadRecommend()
     }
 
     function loadDownloadedIds() {
@@ -692,7 +643,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         // 抬高到底部导航栏上方，即使显示也绝不遮挡底部栏点击
         anchors.bottomMargin: Theme.tabBarHeight
-        height: root.transferBusy ? 28 : 0
+        height: root.transferBusy ? Theme.px(28) : 0
         visible: root.transferBusy
         color: Theme.bgSecondary
         border.color: Theme.borderLight
@@ -710,7 +661,7 @@ Rectangle {
 
         Text {
             anchors.left: parent.left
-            anchors.leftMargin: 10
+            anchors.leftMargin: Theme.px(10)
             anchors.verticalCenter: parent.verticalCenter
             text: root.transferLabel + (root.transferFileName ? (" · " + root.transferFileName) : "")
             color: Theme.textPrimary
@@ -720,7 +671,7 @@ Rectangle {
 
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: 10
+            anchors.rightMargin: Theme.px(10)
             anchors.verticalCenter: parent.verticalCenter
             text: Math.round(root.transferProgress * 100) + "%"
             color: Theme.textPrimary
@@ -733,8 +684,8 @@ Rectangle {
     Rectangle {
         id: toast
         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: 55
-        width: toastText.implicitWidth + 18; height: 26
+        anchors.bottomMargin: Theme.px(55)
+        width: toastText.implicitWidth + Theme.px(18); height: Theme.px(26)
         color: "#cc000000"; radius: 13
         border.color: Theme.withAlpha(Theme.primary, 0.4)
         border.width: 1
@@ -763,5 +714,9 @@ Rectangle {
         onDismissed: root.clearError()
     }
 
-    Component.onCompleted: startServer()
+    Component.onCompleted: {
+        _metricsReady = true
+        syncThemeMetrics()
+        startBackend()
+    }
 }
