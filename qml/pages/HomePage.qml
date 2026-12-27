@@ -81,19 +81,19 @@ Rectangle {
             padding: 0
             spacing: 0
 
-            // ── 顶部品牌栏 ──
+            // ── 顶部品牌栏 + 快捷入口 ──
             Item {
                 width: parent.width
-                height: 42
+                height: 40
 
                 // 品牌 Logo
                 Rectangle {
                     id: logoMark
                     x: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 30
-                    height: 30
-                    radius: 15
+                    width: 28
+                    height: 28
+                    radius: 14
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: Theme.primaryLight }
                         GradientStop { position: 1.0; color: Theme.primaryDark }
@@ -102,7 +102,7 @@ Rectangle {
                         anchors.centerIn: parent
                         text: "♪"
                         color: "white"
-                        font.pixelSize: Theme.fontBody
+                        font.pixelSize: Theme.fontSmall
                         font.bold: true
                         font.family: Theme.fontFamily
                     }
@@ -110,7 +110,7 @@ Rectangle {
 
                 Column {
                     anchors.left: logoMark.right
-                    anchors.leftMargin: 8
+                    anchors.leftMargin: 7
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 0
                     Text {
@@ -128,85 +128,82 @@ Rectangle {
                     }
                 }
 
-                // 用户胶囊
+                // 快捷入口：每日推荐
                 Rectangle {
-                    id: userPill
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
+                    id: dailyBtn
+                    anchors.right: fmBtn.left
+                    anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(118, pillContent.width + 16)
-                    height: 26
-                    radius: 13
-                    color: userMouse.pressed ? Theme.bgCardHover : Theme.withAlpha(Theme.bgCard, 0.9)
-                    border.color: Theme.borderLight
-                    border.width: 1
+                    width: 70
+                    height: 28
+                    radius: 14
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: Theme.gradientWarmFrom }
+                        GradientStop { position: 1.0; color: Theme.gradientWarmTo }
+                    }
+                    scale: dailyMouse.pressed ? 0.94 : 1.0
+                    Behavior on scale { NumberAnimation { duration: 80 } }
 
                     Row {
-                        id: pillContent
                         anchors.centerIn: parent
-                        spacing: 5
-                        Rectangle {
-                            width: 18
-                            height: 18
-                            radius: 9
-                            color: homePage.isLoggedIn ? Theme.primary : Theme.bgTertiary
+                        spacing: 4
+                        Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            Text {
-                                anchors.centerIn: parent
-                                text: homePage.isLoggedIn && homePage.userName.length > 0
-                                      ? homePage.userName.charAt(0) : "人"
-                                color: homePage.isLoggedIn ? "white" : Theme.textSecondary
-                                font.pixelSize: Theme.fontTiny
-                                font.bold: true
-                                font.family: Theme.fontFamily
-                            }
+                            text: "日"
+                            color: "white"
+                            font.pixelSize: Theme.fontTiny
+                            font.bold: true
+                            font.family: Theme.fontFamily
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: homePage.isLoggedIn
-                                  ? (homePage.userName.length > 0 ? homePage.userName : "已登录")
-                                  : "未登录"
-                            color: homePage.isLoggedIn ? Theme.textPrimary : Theme.textSecondary
+                            text: "每日推荐"
+                            color: "white"
                             font.pixelSize: Theme.fontTiny
+                            font.bold: true
                             font.family: Theme.fontFamily
-                            elide: Text.ElideRight
-                            width: Math.min(78, implicitWidth)
                         }
                     }
                     MouseArea {
-                        id: userMouse
+                        id: dailyMouse
                         anchors.fill: parent
                         anchors.margins: -2
-                        onClicked: homePage.openUser()
+                        onClicked: homePage.openPlaylist("daily")
                     }
                 }
-            }
 
-            // ── 快捷入口 ──
-            Row {
-                x: 10
-                width: parent.width - 20
-                spacing: 8
+                // 快捷入口：私人 FM
+                Rectangle {
+                    id: fmBtn
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 62
+                    height: 28
+                    radius: 14
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#C24A5B" }
+                        GradientStop { position: 1.0; color: "#7C1F35" }
+                    }
+                    scale: fmMouse.pressed ? 0.94 : 1.0
+                    Behavior on scale { NumberAnimation { duration: 80 } }
 
-                QuickActionCard {
-                    width: (parent.width - parent.spacing) / 2
-                    height: 44
-                    icon: "日"
-                    label: "每日推荐"
-                    subtitle: "为你精选"
-                    gradFrom: Theme.gradientWarmFrom
-                    gradTo: Theme.gradientWarmTo
-                    onClicked: homePage.openPlaylist("daily")
-                }
-                QuickActionCard {
-                    width: (parent.width - parent.spacing) / 2
-                    height: 44
-                    icon: "FM"
-                    label: "私人 FM"
-                    subtitle: "无限好歌"
-                    gradFrom: "#C24A5B"
-                    gradTo: "#7C1F35"
-                    onClicked: homePage.openPersonalFM()
+                    Text {
+                        anchors.centerIn: parent
+                        text: "私人FM"
+                        color: "white"
+                        font.pixelSize: Theme.fontTiny
+                        font.bold: true
+                        font.family: Theme.fontFamily
+                    }
+                    MouseArea {
+                        id: fmMouse
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        onClicked: homePage.openPersonalFM()
+                    }
                 }
             }
 
@@ -214,7 +211,7 @@ Rectangle {
             Item {
                 x: 10
                 width: parent.width - 20
-                height: 26
+                height: 24
 
                 Rectangle {
                     width: 3
@@ -285,7 +282,7 @@ Rectangle {
             // ── 推荐歌单横向滚动 ──
             Flickable {
                 width: parent.width
-                height: 96
+                height: 82
                 contentWidth: hRow.width + 20
                 contentHeight: height
                 flickableDirection: Flickable.HorizontalFlick
@@ -311,11 +308,11 @@ Rectangle {
                     Item {
                         visible: homePage.recommendList.length === 0
                         width: 300
-                        height: 96
+                        height: 78
                         Rectangle {
                             anchors.centerIn: parent
                             width: 280
-                            height: 72
+                            height: 62
                             radius: 12
                             color: Theme.bgCard
                             border.color: Theme.border
@@ -339,10 +336,10 @@ Rectangle {
         id: tabBar
         x: 8
         width: parent.width - 16
-        height: 30
-        radius: 15
+        height: 28
+        radius: 14
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 4
+        anchors.bottomMargin: 2
         color: Theme.withAlpha(Theme.bgSecondary, 0.97)
         border.color: Theme.border
         border.width: 1
@@ -387,7 +384,7 @@ Rectangle {
                 ]
                 TabButton {
                     width: 58
-                    height: 24
+                    height: 22
                     selected: homePage.tabIndex === modelData.idx
                     text: modelData.label
                     onClicked: {

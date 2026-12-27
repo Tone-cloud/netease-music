@@ -273,6 +273,7 @@ Rectangle {
                     currentLyric: root.currentLyricText
                     nextLyric: root.nextLyricText
                     hasLyrics: root.lyricLines.length > 0
+                    pathResolver: root.localPathForSong
                     onBackClicked: root.goBack()
                     onPrevClicked: root.playPrev(false)
                     onNextClicked: root.playNext(false)

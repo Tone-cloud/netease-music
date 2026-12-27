@@ -419,13 +419,13 @@ Rectangle {
         // 右侧说明
         Column {
             x: 142
-            y: 12
+            y: 8
             width: 166
-            spacing: 5
+            spacing: 4
 
             Rectangle {
-                width: 38
-                height: 4
+                width: 30
+                height: 3
                 radius: 2
                 color: "white"
                 opacity: 0.85
@@ -439,7 +439,7 @@ Rectangle {
             }
             Text {
                 width: parent.width
-                text: "打开网易云音乐 App\n使用「扫一扫」扫描左侧二维码\n并在手机上确认登录"
+                text: "打开网易云音乐 App\n扫一扫并确认登录"
                 color: "#D9FFFFFF"
                 font.pixelSize: Theme.fontTiny
                 font.family: Theme.fontFamily
@@ -516,9 +516,9 @@ Rectangle {
         id: smsCard
         visible: loginPage.mode === "sms"
         x: 16
-        y: 38
+        y: 34
         width: parent.width - 32
-        height: 124
+        height: 130
         radius: 16
         color: "white"
 
@@ -526,9 +526,9 @@ Rectangle {
             anchors.fill: parent
             anchors.leftMargin: 12
             anchors.rightMargin: 12
-            anchors.topMargin: 9
-            anchors.bottomMargin: 7
-            spacing: 6
+            anchors.topMargin: 8
+            anchors.bottomMargin: 6
+            spacing: 5
 
             // 手机号
             Rectangle {
@@ -641,7 +641,7 @@ Rectangle {
             // 登录按钮
             Rectangle {
                 width: parent.width
-                height: 32
+                height: 30
                 radius: 16
                 gradient: Gradient {
                     orientation: Gradient.Horizontal

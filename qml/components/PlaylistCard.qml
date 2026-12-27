@@ -3,8 +3,8 @@ import QtQuick 2.12
 // 推荐歌单卡片：圆角封面 + 播放量角标 + 标题
 Item {
     id: root
-    width: 64
-    height: 82
+    width: 62
+    height: 78
 
     signal clicked()
 
@@ -18,8 +18,8 @@ Item {
 
     Rectangle {
         id: coverBox
-        width: 60
-        height: 60
+        width: 58
+        height: 58
         radius: 10
         anchors.horizontalCenter: parent.horizontalCenter
         color: Theme.bgTertiary

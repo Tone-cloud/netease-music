@@ -35,6 +35,17 @@ Rectangle {
     property string nextLyric: ""
     property bool hasLyrics: false
     property bool queueVisible: false
+    property var pathResolver: null
+
+    function songHasLocal(song) {
+        if (!song) return false
+        if (playerPage.pathResolver) {
+            var p = playerPage.pathResolver(song)
+            return p !== undefined && p !== null && p !== ""
+        }
+        return (song.localPath !== undefined && song.localPath !== null && song.localPath !== "")
+                || song.downloaded === true
+    }
 
     function fmtTime(ms) {
         if (!ms || ms < 0) return "00:00"
@@ -72,17 +83,17 @@ Rectangle {
     // ── 旋转唱片 ──
     Item {
         id: discBox
-        x: 15
-        y: 44
-        width: 84
-        height: 84
+        x: 14
+        y: 40
+        width: 78
+        height: 78
 
         // 播放中发光环
         Rectangle {
             anchors.centerIn: parent
-            width: 88
-            height: 88
-            radius: 44
+            width: 82
+            height: 82
+            radius: 41
             color: "transparent"
             border.color: Theme.withAlpha(Theme.primaryLight, 0.55)
             border.width: 2
@@ -92,24 +103,24 @@ Rectangle {
         Rectangle {
             id: discPlate
             anchors.centerIn: parent
-            width: 80
-            height: 80
-            radius: 40
+            width: 74
+            height: 74
+            radius: 37
             color: "#141419"
             border.color: "#2E2E3A"
             border.width: 1
 
             // 唱片纹路
-            Rectangle { anchors.centerIn: parent; width: 70; height: 70; radius: 35; color: "transparent"; border.color: "#25252F"; border.width: 1 }
-            Rectangle { anchors.centerIn: parent; width: 62; height: 62; radius: 31; color: "transparent"; border.color: "#22222C"; border.width: 1 }
-            Rectangle { anchors.centerIn: parent; width: 54; height: 54; radius: 27; color: "transparent"; border.color: "#2A2A36"; border.width: 1 }
+            Rectangle { anchors.centerIn: parent; width: 64; height: 64; radius: 32; color: "transparent"; border.color: "#25252F"; border.width: 1 }
+            Rectangle { anchors.centerIn: parent; width: 56; height: 56; radius: 28; color: "transparent"; border.color: "#22222C"; border.width: 1 }
+            Rectangle { anchors.centerIn: parent; width: 48; height: 48; radius: 24; color: "transparent"; border.color: "#2A2A36"; border.width: 1 }
 
             // 封面
             Rectangle {
                 anchors.centerIn: parent
-                width: 48
-                height: 48
-                radius: 10
+                width: 44
+                height: 44
+                radius: 9
                 clip: true
                 color: Theme.bgTertiary
 
@@ -140,9 +151,9 @@ Rectangle {
             // 中心轴
             Rectangle {
                 anchors.centerIn: parent
-                width: 8
-                height: 8
-                radius: 4
+                width: 7
+                height: 7
+                radius: 3.5
                 color: "#F2F3F7"
                 border.color: Theme.primary
                 border.width: 1
@@ -164,10 +175,10 @@ Rectangle {
 
     // ── 歌曲信息 + 歌词 ──
     Item {
-        x: 110
-        y: 34
-        width: 200
-        height: 92
+        x: 108
+        y: 30
+        width: 202
+        height: 88
 
         Text {
             id: titleText
@@ -289,14 +300,28 @@ Rectangle {
     Item {
         id: progressRow
         x: 16
-        y: 131
+        y: 119
         width: parent.width - 32
-        height: 10
+        height: 14
+
+        Text {
+            id: curTimeText
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30
+            text: fmtTime(playerPage.positionMs)
+            color: Theme.textTertiary
+            font.pixelSize: Theme.fontTiny
+            font.family: Theme.fontFamily
+        }
 
         Rectangle {
             id: progressTrack
+            anchors.left: curTimeText.right
+            anchors.leftMargin: 4
+            anchors.right: durTimeText.left
+            anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width
             height: 3
             radius: 2
             color: Theme.border
@@ -325,42 +350,36 @@ Rectangle {
                                    ? Math.max(0, Math.min(1, playerPage.positionMs / playerPage.durationMs)) : 0) - 3
             }
         }
-    }
 
-    Text {
-        x: 16
-        y: 140
-        text: fmtTime(playerPage.positionMs)
-        color: Theme.textTertiary
-        font.pixelSize: Theme.fontTiny
-        font.family: Theme.fontFamily
-    }
-    Text {
-        anchors.right: parent.right
-        anchors.rightMargin: 16
-        y: 140
-        text: fmtTime(playerPage.durationMs)
-        color: Theme.textTertiary
-        font.pixelSize: Theme.fontTiny
-        font.family: Theme.fontFamily
+        Text {
+            id: durTimeText
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30
+            horizontalAlignment: Text.AlignRight
+            text: fmtTime(playerPage.durationMs)
+            color: Theme.textTertiary
+            font.pixelSize: Theme.fontTiny
+            font.family: Theme.fontFamily
+        }
     }
 
     // ── 底部控制按钮 ──
     Item {
         id: controls
         x: 0
-        y: 138
+        y: 133
         width: parent.width
-        height: 32
+        height: 36
 
         // 上一首
         Rectangle {
             id: prevBtn
-            x: 46
+            x: 64
             anchors.verticalCenter: parent.verticalCenter
-            width: 32
-            height: 32
-            radius: 16
+            width: 28
+            height: 28
+            radius: 14
             color: prevMouse.pressed ? Theme.bgCardHover : Theme.bgCard
             border.color: Theme.borderLight
             border.width: 1
@@ -386,9 +405,9 @@ Rectangle {
             id: playBtn
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
-            width: 42
-            height: 42
-            radius: 21
+            width: 36
+            height: 36
+            radius: 18
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Theme.primaryLight }
                 GradientStop { position: 1.0; color: Theme.primary }
@@ -417,12 +436,11 @@ Rectangle {
         // 下一首
         Rectangle {
             id: nextBtn
-            anchors.right: downloadBtn.left
-            anchors.rightMargin: 10
+            x: 216
             anchors.verticalCenter: parent.verticalCenter
-            width: 32
-            height: 32
-            radius: 16
+            width: 28
+            height: 28
+            radius: 14
             color: nextMouse.pressed ? Theme.bgCardHover : Theme.bgCard
             border.color: Theme.borderLight
             border.width: 1
@@ -447,11 +465,11 @@ Rectangle {
         Rectangle {
             id: downloadBtn
             anchors.right: parent.right
-            anchors.rightMargin: 14
+            anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            width: 62
-            height: 28
-            radius: 14
+            width: 58
+            height: 26
+            radius: 13
             color: downloadMouse.pressed ? Theme.bgCardHover : Theme.bgCard
             border.color: playerPage.currentSong && playerPage.currentSong.downloaded === true
                          ? Theme.withAlpha(Theme.success, 0.7) : Theme.primary
@@ -595,7 +613,7 @@ Rectangle {
                             }
                             Text {
                                 width: parent.width
-                                text: (modelData.artist || "未知歌手") + (root.localPathForSong(modelData) === "" ? " · 未下载" : "")
+                                text: (modelData.artist || "未知歌手") + (playerPage.songHasLocal(modelData) ? "" : " · 未下载")
                                 color: Theme.textTertiary
                                 font.pixelSize: Theme.fontTiny
                                 font.family: Theme.fontFamily

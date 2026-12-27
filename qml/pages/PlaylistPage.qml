@@ -92,14 +92,14 @@ Rectangle {
                     color: "#CCFFFFFF"
                     font.pixelSize: Theme.fontBody
                     font.family: Theme.fontFamily
-                    visible: !playlistPage.coverImgUrl.length > 0 || coverImage.status === Image.Error
+                    visible: playlistPage.coverImgUrl.length === 0 || coverImage.status === Image.Error
                 }
             }
 
             // 信息
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 40 - 8 - 100
+                width: parent.width - 40 - 8 - 102
                 spacing: 1
 
                 Text {

@@ -199,7 +199,7 @@ Rectangle {
                     spacing: 0
 
                     Text {
-                        text: modelData.name
+                        text: modelData.name || ""
                         color: Theme.textPrimary
                         font.pixelSize: Theme.fontSmall
                         font.family: Theme.fontFamily
