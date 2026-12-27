@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
                                     loginParams.insert(QStringLiteral("captcha"), QStringLiteral("0000"));
                                     weapi->wearablePost(
                                         QStringLiteral("/api/login/cellphone"), loginParams,
-                                        [&](const QJsonObject &r4, const QString &e4) {
+                                        [&, c3](const QJsonObject &r4, const QString &e4) {
                                             const int c4 = r4.value(QStringLiteral("code")).toInt();
                                             out << "STEP wearable login err=" << e4 << " code=" << c4
                                                 << " msg="
