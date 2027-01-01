@@ -37,25 +37,9 @@ Rectangle {
     property bool hotLoading: false
     property int searchToken: 0
     property string searchError: ""
-    property bool imagesActive: true
 
     readonly property var tabLabels: ["单曲", "歌单", "歌手", "专辑"]
     readonly property var tabTypes: [1, 1000, 100, 10]
-
-    function deferImages() {
-        imageResumeTimer.stop()
-        searchPage.imagesActive = false
-    }
-
-    function resumeImagesSoon() {
-        imageResumeTimer.restart()
-    }
-
-    Timer {
-        id: imageResumeTimer
-        interval: 130
-        onTriggered: searchPage.imagesActive = true
-    }
 
     Component.onCompleted: {
         loadHot()
@@ -129,7 +113,6 @@ Rectangle {
         searchPage.searching = true
         searchPage.searchError = ""
         searchPage.hasSearched = true
-        searchPage.imagesActive = true
         ApiClient.searchType(kw, searchPage.tabTypes[tab], 30, 0, function(d) {
             if (token !== searchPage.searchToken) return
             searchPage.searching = false
@@ -722,19 +705,12 @@ Rectangle {
         spacing: 2
         boundsBehavior: Flickable.StopAtBounds
 
-        onMovementStarted: searchPage.deferImages()
-        onFlickStarted: searchPage.deferImages()
-        onMovementEnded: searchPage.resumeImagesSoon()
-        onFlickEnded: searchPage.resumeImagesSoon()
         header: Item { width: 1; height: 0 }
         delegate: Rectangle {
             x: 6; width: playlistList.width - 12; height: 48; radius: 10
-            readonly property bool nearViewport: y + height >= playlistList.contentY - 40
-                                                && y <= playlistList.contentY + playlistList.height + 40
             color: plMouse.pressed ? Theme.cSurface2 : Theme.bgSecondary
             CoverArt {
                 x: 8; y: 6; width: 36; height: 36; radius: 9
-                active: searchPage.imagesActive && nearViewport
                 source: modelData.cover || ""
                 fallbackA: "#3B7BB8"; fallbackB: "#1B2A44"
             }
@@ -794,19 +770,12 @@ Rectangle {
         spacing: 2
         boundsBehavior: Flickable.StopAtBounds
 
-        onMovementStarted: searchPage.deferImages()
-        onFlickStarted: searchPage.deferImages()
-        onMovementEnded: searchPage.resumeImagesSoon()
-        onFlickEnded: searchPage.resumeImagesSoon()
         header: Item { width: 1; height: 0 }
         delegate: Rectangle {
             x: 6; width: artistList.width - 12; height: 48; radius: 10
-            readonly property bool nearViewport: y + height >= artistList.contentY - 40
-                                                && y <= artistList.contentY + artistList.height + 40
             color: arMouse.pressed ? Theme.cSurface2 : Theme.bgSecondary
             CoverArt {
                 x: 8; y: 6; width: 36; height: 36; circular: true; radius: 18
-                active: searchPage.imagesActive && nearViewport
                 source: modelData.cover || ""
                 fallbackA: "#7B62B8"; fallbackB: "#3B2F7A"
             }
@@ -863,19 +832,12 @@ Rectangle {
         spacing: 2
         boundsBehavior: Flickable.StopAtBounds
 
-        onMovementStarted: searchPage.deferImages()
-        onFlickStarted: searchPage.deferImages()
-        onMovementEnded: searchPage.resumeImagesSoon()
-        onFlickEnded: searchPage.resumeImagesSoon()
         header: Item { width: 1; height: 0 }
         delegate: Rectangle {
             x: 6; width: albumList.width - 12; height: 48; radius: 10
-            readonly property bool nearViewport: y + height >= albumList.contentY - 40
-                                                && y <= albumList.contentY + albumList.height + 40
             color: alMouse.pressed ? Theme.cSurface2 : Theme.bgSecondary
             CoverArt {
                 x: 8; y: 6; width: 36; height: 36; radius: 9
-                active: searchPage.imagesActive && nearViewport
                 source: modelData.cover || ""
                 fallbackA: "#BE6038"; fallbackB: "#3E2419"
             }

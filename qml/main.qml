@@ -352,7 +352,7 @@ Rectangle {
         // ── 播放页 ──
         Loader {
             id: playerLoader
-            active: currentPage === "player"
+            active: currentPage === "player" || root.stackContains("player")
             visible: currentPage === "player"
             anchors.fill: parent
             sourceComponent: Component {
@@ -362,7 +362,12 @@ Rectangle {
                     currentIndex: root.currentIndex
                     playState: root.playState
                     statusMessage: root.playStatus
-                    durationMs: root.playDuration
+                    durationMs: root.playDuration > 0 ? root.playDuration
+                                 : (root.currentSong && root.currentSong.duration
+                                    ? root.currentSong.duration : 0)
+                    positionMs: root.playPosition
+                    lyricLines: root.lyricLines
+                    lyricIndex: root.lyricIndex
                     prevLyric: root.prevLyricText
                     currentLyric: root.currentLyricText
                     nextLyric: root.nextLyricText
@@ -400,6 +405,7 @@ Rectangle {
                     onUpgradeRequested: function(song) { root.requestSongDownload(song, true, true) }
                     onDownloadPauseToggled: root.togglePauseDownload()
                     onQueueClicked: root.queueVisible = true
+                    onSeekRequested: function(ms) { root.seekTo(ms) }
                 }
             }
         }
@@ -747,12 +753,17 @@ Rectangle {
 
     function seekTo(ms) {
         if (!root.currentSong) return
+        // 仅播放 / 暂停状态允许跳转（未加载或未下载时拖动进度条不生效）
+        if (root.playState !== "playing" && root.playState !== "paused") return
+        var target = Math.round(Number(ms) || 0)
+        if (target < 0) target = 0
+        if (root.playDuration > 0 && target > root.playDuration) target = Math.round(root.playDuration)
         var ok = false
         if (player && typeof player.seekTo === "function") {
-            ok = player.seekTo(Math.round(ms))
+            ok = player.seekTo(target)
         }
         if (ok) {
-            root.applyPlaybackPosition(ms)
+            root.applyPlaybackPosition(target)
             root.syncMediaSession()
         } else {
             root.showToast("当前系统播放器暂不支持拖动进度")
@@ -1129,7 +1140,8 @@ Rectangle {
     // ── 播放进度轮询 & 歌词同步 ──
     Timer {
         id: playbackTimer
-        interval: 500
+        // 内嵌引擎有自己的 positionChanged / finished 信号，这里只做低频状态兜底
+        interval: root.usingFfmpeg ? 1000 : 500
         repeat: true
         running: root.playState === "playing" || root.playState === "paused"
         onTriggered: root.pollPlayback()
@@ -1149,10 +1161,13 @@ Rectangle {
             stateChanged = true
         }
         if (st === 0 || st === 1) {
-            var pos = player.positionMs()
             var dur = player.durationMs()
-            if (dur > 0) root.playDuration = dur
-            if (pos >= 0) root.applyPlaybackPosition(pos)
+            if (dur > 0 && dur !== root.playDuration) root.playDuration = dur
+            // 内嵌引擎的进度与歌词已由 positionChanged 实时驱动，避免重复赋值触发重绘
+            if (!root.usingFfmpeg) {
+                var pos = player.positionMs()
+                if (pos >= 0) root.applyPlaybackPosition(pos)
+            }
         }
         // 仅状态变化时同步媒体会话（进度由宿主自动推进，歌词由 syncMediaLyric 按变化下发）
         if (stateChanged && root.usingFfmpeg) root.syncMediaSession()
@@ -1162,7 +1177,7 @@ Rectangle {
     function applyPlaybackPosition(ms) {
         var v = Number(ms)
         if (!(v >= 0)) return
-        root.playPosition = v
+        if (v !== root.playPosition) root.playPosition = v
         root.updateLyricAt(v)
     }
 
@@ -1558,7 +1573,8 @@ Rectangle {
     // ── 单曲下载进度卡片（B 站风格，悬浮在页面底部）──
     DownloadBar {
         id: transferProgressBar
-        visible: root.transferBusy
+        // 播放页自带下载进度胶囊（顶部），不再叠加底部下载条，避免遮挡进度条与控制栏
+        visible: root.transferBusy && root.currentPage !== "player"
         x: 8
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 6

@@ -50,7 +50,6 @@ Rectangle {
     property string batchQuality: "standard"
 
     // 列表滚动时暂停封面加载；停止 130ms 后恢复
-    property bool imagesActive: true
 
     readonly property string batchQualityLabel: Fmt.levelLabel(batchQuality)
     readonly property real batchOverall: {
@@ -114,22 +113,6 @@ Rectangle {
         var byId = map[String(song.id)]
         if (byId) return Fmt.normalizeLevel(byId)
         return ""
-    }
-
-    Timer {
-        id: imageResumeTimer
-        interval: 130
-        repeat: false
-        onTriggered: playlistPage.imagesActive = true
-    }
-
-    function deferImages() {
-        imageResumeTimer.stop()
-        playlistPage.imagesActive = false
-    }
-
-    function resumeImagesSoon() {
-        imageResumeTimer.restart()
     }
 
     // 背景
@@ -333,10 +316,6 @@ Rectangle {
         model: playlistPage.songs
         spacing: 3
         boundsBehavior: Flickable.StopAtBounds
-        onMovementStarted: playlistPage.deferImages()
-        onFlickStarted: playlistPage.deferImages()
-        onFlickEnded: playlistPage.resumeImagesSoon()
-        onMovementEnded: playlistPage.resumeImagesSoon()
 
         header: Item { width: 1; height: 0 }
         footer: Item { width: 1; height: 4 }
@@ -351,8 +330,6 @@ Rectangle {
             border.width: 1
             border.color: songItem.playingHere ? Theme.cRedLine : Theme.withAlpha(Theme.cBorder, 0.9)
 
-            readonly property bool nearViewport: y + height >= songList.contentY - 24
-                                                 && y <= songList.contentY + songList.height + 24
             readonly property bool playingHere: playlistPage.isCurrentSong(modelData) && playlistPage.playing
             readonly property bool current: playlistPage.isCurrentSong(modelData)
             readonly property bool downloaded: playlistPage.isDownloaded(modelData)
@@ -395,7 +372,6 @@ Rectangle {
                     anchors.fill: parent
                     radius: 7
                     visible: !!modelData.cover
-                    active: playlistPage.imagesActive && songItem.nearViewport
                     source: modelData.cover || ""
                     fallbackA: "#3B7BB8"; fallbackB: "#1B2A44"
                 }

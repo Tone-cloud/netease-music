@@ -23,6 +23,15 @@ Rectangle {
 
     function open() { visible = true }
 
+    // 打开时把当前播放歌曲滚到可见位置
+    onVisibleChanged: {
+        if (visible && panel.currentIndex >= 0)
+            Qt.callLater(function() {
+                if (list.count > 0)
+                    list.positionViewAtIndex(Math.min(panel.currentIndex, list.count - 1), ListView.Beginning)
+            })
+    }
+
     function isDownloaded(song) {
         if (!song) return false
         if (song.isLocal === true) return true
@@ -134,7 +143,8 @@ Rectangle {
             anchors.rightMargin: 6
             anchors.bottomMargin: 6
             clip: true
-            model: panel.playlist
+            // 弹层关闭时不构建队列行，避免歌单变化时在后台反复重建 delegate
+            model: panel.visible ? panel.playlist : []
             spacing: 2
             cacheBuffer: 120
             boundsBehavior: Flickable.StopAtBounds

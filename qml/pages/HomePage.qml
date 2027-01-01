@@ -32,6 +32,11 @@ Rectangle {
     property bool loadingRecommend: false
     property bool loadingMoreRecommend: false
     property int recommendOffset: 0
+    // 「换一批」数据源：分类热门歌单（playlist/list 支持 offset 翻页，内容真实变化）
+    property var refreshCats: ["全部", "华语", "流行", "民谣", "摇滚", "电子", "轻音乐", "说唱", "古风", "影视"]
+    property int refreshCatIdx: 0
+    property int refreshCatOffset: 0
+    property var recommendSeenIds: ({})
     property string lastRecommendDay: ""
     property var rankList: []
     property bool loadingRank: false
@@ -44,8 +49,6 @@ Rectangle {
     property string dayNumber: "1"
     property string monthWeek: "1月 · 周一"
 
-    // 分类列表滚动时暂停封面加载，停止后再恢复（参考 Bili 评论/详情页）
-    property bool categoryImagesActive: true
 
     readonly property bool hasSong: currentSong !== null && currentSong !== undefined
     readonly property var sceneList: [
@@ -97,38 +100,62 @@ Rectangle {
         })
     }
 
-    // 换一批：拉取下一批推荐歌单并替换当前卡片（不改动分类子页数据）
+    // 换一批：从分类热门歌单按 offset 翻页拉取新一批并替换当前卡片（不改动分类子页数据）。
+    // 说明：/weapi/personalized/playlist 会忽略 offset、每次都返回同一批歌单，导致「换一批」无变化；
+    // 这里改用支持翻页的 /weapi/playlist/list，并轮换分类、过滤已展示过的歌单，保证每次内容都不同。
     function refreshRecommend() {
         if (homePage.loadingRecommend || homePage.loadingMoreRecommend) return
         homePage.loadingMoreRecommend = true
-        var nextOffset = homePage.recommendOffset + 12
-        ApiClient.recommendMore(nextOffset, function(d) {
+        var cats = homePage.refreshCats
+        var cat = cats[homePage.refreshCatIdx % cats.length]
+        var offset = homePage.refreshCatOffset
+        ApiClient.categoryPlaylists(cat, 12, offset, function(d) {
             homePage.loadingMoreRecommend = false
-            if (d && d.code === 200) {
-                var arr = d.result || d.recommend || d.playlists || []
-                var out = []
-                for (var i = 0; i < arr.length; ++i) {
-                    var p = arr[i]
-                    if (!p || p.id === undefined) continue
-                    out.push({
-                        id: p.id,
-                        name: p.name || "推荐歌单",
-                        picUrl: p.picUrl || p.coverImgUrl || p.cover || "",
-                        playcount: p.playcount || p.playCount || 0
-                    })
-                }
-                if (out.length > 0) {
-                    homePage.recommendOffset = nextOffset
-                    homePage.recommendList = out.slice(0, 12)
-                    homePage.rebuildCards()
-                    homePage.toastRequested("已换一批")
-                } else {
-                    homePage.recommendOffset = 0
-                    homePage.toastRequested("没有更多推荐歌单")
-                }
-            } else {
+            if (!(d && d.code === 200)) {
                 homePage.toastRequested("换一批失败，请稍后重试")
+                return
             }
+            var arr = d.playlists || d.result || []
+            var picked = []
+            var fallback = []
+            for (var i = 0; i < arr.length; ++i) {
+                var p = arr[i]
+                if (!p || p.id === undefined || p.id === null) continue
+                var item = {
+                    id: p.id,
+                    name: p.name || "推荐歌单",
+                    picUrl: p.coverImgUrl || p.picUrl || p.cover || "",
+                    playcount: p.playCount || p.playcount || 0
+                }
+                if (fallback.length < 12) fallback.push(item)
+                if (picked.length < 12 && !homePage.recommendSeenIds[String(p.id)]) picked.push(item)
+            }
+            var out = picked.length >= 4 ? picked : fallback
+            if (out.length === 0) {
+                homePage.toastRequested("没有更多推荐歌单")
+                return
+            }
+            // 记录已展示过的歌单，连续「换一批」不重复
+            var seen = {}
+            for (var k in homePage.recommendSeenIds) seen[k] = true
+            for (var j = 0; j < out.length; ++j) seen[String(out[j].id)] = true
+            if (Object.keys(seen).length > 120) {
+                seen = {}
+                for (j = 0; j < out.length; ++j) seen[String(out[j].id)] = true
+            }
+            homePage.recommendSeenIds = seen
+            homePage.recommendOffset = offset
+            homePage.recommendList = out.slice(0, 12)
+            homePage.rebuildCards()
+            // 下一批：每页 12 条，翻满 3 页换下一个分类
+            var nextOffset = offset + 12
+            if (nextOffset >= 36) {
+                homePage.refreshCatOffset = 0
+                homePage.refreshCatIdx = (homePage.refreshCatIdx + 1) % cats.length
+            } else {
+                homePage.refreshCatOffset = nextOffset
+            }
+            homePage.toastRequested("已换一批")
         }, function(e) {
             homePage.loadingMoreRecommend = false
             homePage.toastRequested("换一批失败，请稍后重试")
@@ -218,22 +245,6 @@ Rectangle {
     }
 
     property bool subPage: homePage.categoryCat !== ""
-
-    Timer {
-        id: categoryImageResumeTimer
-        interval: 130
-        repeat: false
-        onTriggered: homePage.categoryImagesActive = true
-    }
-
-    function deferCategoryImages() {
-        categoryImageResumeTimer.stop()
-        homePage.categoryImagesActive = false
-    }
-
-    function resumeCategoryImagesSoon() {
-        categoryImageResumeTimer.restart()
-    }
 
     // 背景
     Image {
@@ -845,10 +856,6 @@ Rectangle {
             cacheBuffer: 96
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
-            onMovementStarted: homePage.deferCategoryImages()
-            onFlickStarted: homePage.deferCategoryImages()
-            onFlickEnded: homePage.resumeCategoryImagesSoon()
-            onMovementEnded: homePage.resumeCategoryImagesSoon()
 
             delegate: Rectangle {
                 width: catList.width; height: 44; radius: 9
@@ -858,7 +865,6 @@ Rectangle {
 
                 CoverArt {
                     x: 7; y: 7; width: 30; height: 30; radius: 7
-                    active: homePage.categoryImagesActive
                     source: modelData.cover || ""
                     fallbackA: "#3B7BB8"; fallbackB: "#1B2A44"
                 }

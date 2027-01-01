@@ -4,7 +4,7 @@ import "../components/Format.js" as Fmt
 
 // 歌曲评论页：B 站风格评论展示（头像 + 昵称 + 正文 + 回复引用 + 时间/点赞），
 // 只读展示：最热/最新切换、点赞、分页加载；不提供写评论与回复入口。
-// 加载优化：滚动时暂停头像加载，停止 130ms 后按视口恢复；骨架占位；精简 cacheBuffer。
+// 加载优化：头像由 C++ 图片加载器 image://netease 异步加载（线程池 + 内存/磁盘缓存）；骨架占位与精简 cacheBuffer。
 Rectangle {
     id: page
     objectName: "comments"
