@@ -1,0 +1,193 @@
+name: Build Netease Music Plugin
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'src/**'
+      - 'qml/**'
+      - 'tests/**'
+      - 'netease.pro'
+      - 'metadata.json'
+      - 'package.ps1'
+      - 'build.sh'
+      - 'CHANGELOG.md'
+      - '.github/workflows/**'
+  workflow_dispatch:
+    inputs:
+      live_probe:
+        description: 'Run live C++ login probe (QR unikey + poll 801 only)'
+        required: false
+        default: 'false'
+
+jobs:
+  crypto-test:
+    name: Host crypto regression test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host Qt headers and g++
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ qtbase5-dev pkg-config
+
+      - name: Build and run crypto vectors
+        run: |
+          g++ -std=c++17 -fPIC -Isrc tests/crypto_test.cpp src/core/Crypto.cpp \
+            $(pkg-config --cflags --libs Qt5Core) -o /tmp/crypto_test
+          /tmp/crypto_test
+
+      - name: Live login probe (manual only, QR unikey + poll)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.live_probe == 'true' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y qtbase5-dev-tools
+          MOC="$(command -v moc || echo /usr/lib/qt5/bin/moc)"
+          "$MOC" src/api/WeapiClient.h -o /tmp/moc_weapiclient.cpp
+          g++ -std=c++17 -fPIC -Isrc tests/live_probe.cpp src/api/WeapiClient.cpp src/core/Crypto.cpp /tmp/moc_weapiclient.cpp \
+            $(pkg-config --cflags --libs Qt5Network Qt5Core) -o /tmp/live_probe
+          NETEASE_PLUGIN_DIR=/tmp /tmp/live_probe
+
+  build:
+    name: Build ARM64 plugin
+    needs: crypto-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git-lfs binutils
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Clone Qt 5.15.2 for aarch64
+        run: git clone --depth 1 https://github.com/Lyrecoul/qt-5.15.2-for-aarch64-dictpen-linux.git
+
+      - name: Clone GCC toolchain
+        run: git clone --depth 1 https://github.com/Lyrecoul/aarch64-dictpen-linux-gnu-gcc-toolchain.git
+
+      - name: Clone dictpen-libs
+        run: git clone --depth 1 https://github.com/Lyrecoul/dictpen-libs.git
+
+      - name: Set up environment
+        run: |
+          echo "$PWD/qt-5.15.2-for-aarch64-dictpen-linux/bin" >> $GITHUB_PATH
+          echo "$PWD/aarch64-dictpen-linux-gnu-gcc-toolchain/bin" >> $GITHUB_PATH
+
+      - name: Verify environment
+        run: |
+          echo "=== qmake version ==="
+          ./qt-5.15.2-for-aarch64-dictpen-linux/bin/qmake --version
+          echo "=== gcc version ==="
+          aarch64-dictpen-linux-gnu-g++ --version | head -1
+          echo "=== QtQml exists? ==="
+          ls -d qt-5.15.2-for-aarch64-dictpen-linux/include/QtQml 2>/dev/null || echo "QtQml NOT FOUND"
+
+      - name: Build plugin .so with qmake
+        run: |
+          set -euo pipefail
+          ./qt-5.15.2-for-aarch64-dictpen-linux/bin/qmake netease.pro 2>&1 | tee qmake.log
+          make -j$(nproc) 2>&1 | tee make.log
+          ls -lh build/
+
+      - name: Strip debug symbols
+        run: |
+          aarch64-dictpen-linux-gnu-strip build/libnetease_player.so
+          ls -lh build/libnetease_player.so
+
+      - name: Verify plugin ELF
+        run: |
+          set -euo pipefail
+          readelf -h build/libnetease_player.so | grep -Fq 'AArch64'
+          exported="$(nm -D --defined-only build/libnetease_player.so | awk '{print $3}')"
+          for entry in init_plugin attach_engine destroy_plugin; do
+            grep -Fxq "$entry" <<< "$exported" || {
+              echo "Required plugin entry is missing: $entry" >&2
+              exit 1
+            }
+          done
+          needed="$(readelf -d build/libnetease_player.so | grep NEEDED || true)"
+          echo "$needed"
+          if grep -Eq 'libmali|libEGL|libGLES' <<< "$needed"; then
+            echo 'Plugin must not link GL/EGL/mali' >&2
+            exit 1
+          fi
+
+      - name: Package installable zip (in-process backend, no server)
+        run: |
+          python3 - <<'PY'
+          import os, shutil, stat, zipfile
+          root = "build/package/com.netease.music"
+          shutil.rmtree("build/package", ignore_errors=True)
+          os.makedirs(root)
+          shutil.copy("metadata.json", root)
+          shutil.copy("icon.png", root)
+          shutil.copy("build/libnetease_player.so", root)
+          shutil.copytree("qml", os.path.join(root, "qml"))
+          out = "com.netease.music.zip"
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+              for dp, dns, fns in os.walk("build/package"):
+                  dns.sort(); fns.sort()
+                  for fn in fns:
+                      full = os.path.join(dp, fn)
+                      arc = os.path.relpath(full, "build/package").replace(os.sep, "/")
+                      zi = zipfile.ZipInfo.from_file(full, arc)
+                      zi.external_attr = (stat.S_IFREG | (0o755 if fn.endswith(".so") else 0o644)) << 16
+                      zi.compress_type = zipfile.ZIP_DEFLATED
+                      z.writestr(zi, open(full, "rb").read())
+          print("packaged", out, os.path.getsize(out), "bytes")
+          PY
+          names="$(unzip -Z1 com.netease.music.zip)"
+          if grep -Eq '^com\.netease\.music/(server|bili-sms)$' <<< "$names"; then
+            echo 'ZIP must not contain an external server binary' >&2
+            exit 1
+          fi
+          grep -Fxq 'com.netease.music/libnetease_player.so' <<< "$names"
+          grep -Fxq 'com.netease.music/qml/main.qml' <<< "$names"
+          if grep -Fq 'msyh.ttf' <<< "$names"; then
+            echo 'ZIP must not bundle the 15MB font file' >&2
+            exit 1
+          fi
+          echo "$names"
+
+      - name: Upload .so artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libnetease_player
+          path: build/libnetease_player.so
+
+      - name: Upload installable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: com.netease.music
+          path: com.netease.music.zip
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download zip artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: com.netease.music
+          path: release-assets
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          body_path: CHANGELOG.md
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+          files: release-assets/com.netease.music.zip
