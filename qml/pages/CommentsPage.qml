@@ -33,9 +33,6 @@ Rectangle {
     property string loadError: ""
     property int pageSize: 20
 
-    // 头像按需加载开关（滚动时暂停，停止后恢复）
-    property bool imagesActive: true
-
     readonly property var avatarPalette: [
         ["#F0A35C", "#C9563A"], ["#7B62B8", "#3B2F7A"], ["#4C8FD6", "#234B7A"],
         ["#4FAF7F", "#1F5E42"], ["#D96B7A", "#7A2F42"], ["#C79B4B", "#6E4A1B"]
@@ -43,21 +40,6 @@ Rectangle {
 
     Component.onCompleted: reload()
     onSongIdChanged: reload()
-
-    function deferImages() {
-        imageResumeTimer.stop()
-        page.imagesActive = false
-    }
-
-    function resumeImagesSoon() {
-        imageResumeTimer.restart()
-    }
-
-    Timer {
-        id: imageResumeTimer
-        interval: 120
-        onTriggered: page.imagesActive = true
-    }
 
     function hashOf(str) {
         var h = 0
@@ -135,7 +117,6 @@ Rectangle {
         page.loadError = ""
         page.loading = false
         page.loadingMore = false
-        page.imagesActive = true
         if (!page.songId) {
             page.loadError = "缺少歌曲"
             return
@@ -143,7 +124,6 @@ Rectangle {
         page.loading = true
         ApiClient.comments(page.songId, 0, page.pageSize, 0, function(d) {
             page.loading = false
-            page.imagesActive = true
             if (!d || d.code !== 200) {
                 page.loadError = (d && (d.msg || d.message)) || "加载评论失败"
                 return
@@ -344,20 +324,17 @@ Rectangle {
         clip: true
         model: page.viewModel
         spacing: 0
-        // 与 Bili 评论区保持一致：cacheBuffer 360 / 前 120 / 后 240，滚动时暂停头像加载
+        // 与 Bili 评论区保持一致：cacheBuffer 360 / 前 120 / 后 240。
+        // 头像由 C++ 异步 ImageProvider 加载（不阻塞 UI 线程），滚动时无需再暂停加载。
         cacheBuffer: 360
         displayMarginBeginning: 120
         displayMarginEnd: 240
         boundsBehavior: Flickable.StopAtBounds
 
-        onMovementStarted: page.deferImages()
-        onFlickStarted: page.deferImages()
         onMovementEnded: {
-            page.resumeImagesSoon()
             if (contentY + height >= contentHeight - 18) page.loadMore()
         }
         onFlickEnded: {
-            page.resumeImagesSoon()
             if (contentY + height >= contentHeight - 18) page.loadMore()
         }
 
@@ -366,9 +343,6 @@ Rectangle {
             width: list.width
             height: bodyCol.height + 20
 
-            // 视口附近才加载头像，避免长列表同时拉取大量图片
-            readonly property bool nearViewport: y + height >= list.contentY - 48
-                                                && y <= list.contentY + list.height + 48
             readonly property color avatarA: page.avatarColors(modelData.nickname)[0]
             readonly property color avatarB: page.avatarColors(modelData.nickname)[1]
 
@@ -380,7 +354,6 @@ Rectangle {
                     anchors.fill: parent
                     circular: true; radius: 14
                     visible: modelData.avatar !== ""
-                    active: page.imagesActive && row.nearViewport
                     source: modelData.avatar !== "" ? modelData.avatar : ""
                     fallbackA: row.avatarA
                     fallbackB: row.avatarB

@@ -14,6 +14,7 @@
 #include <QRegularExpression>
 #include <QTimer>
 #include <QUrl>
+#include <QVariant>
 
 #include <memory>
 
@@ -664,6 +665,33 @@ void NeteaseApi::cache(const QJSValue &id, const QString &name, const QString &a
 void NeteaseApi::downloadList(const QJSValue &onSuccess, const QJSValue &onError) {
     Q_UNUSED(onError);
     deliver(onSuccess, netease::local::downloadsList());
+}
+
+QString NeteaseApi::localPathOf(const QVariant &id, const QString &name) {
+    QString wantId;
+    if (id.type() == QVariant::String) {
+        wantId = id.toString().trimmed();
+    } else if (id.isValid() && id.canConvert<qlonglong>()) {
+        const qlonglong n = id.toLongLong();
+        if (n > 0) wantId = QString::number(n);
+    }
+    const QString wantName = name.trimmed().toLower();
+    const QJsonArray files = netease::local::downloadsList().value(QStringLiteral("files")).toArray();
+    if (!wantId.isEmpty()) {
+        for (const QJsonValue &v : files) {
+            const QJsonObject f = v.toObject();
+            if (f.value(QStringLiteral("id")).toString().trimmed() == wantId)
+                return f.value(QStringLiteral("path")).toString();
+        }
+    }
+    if (!wantName.isEmpty()) {
+        for (const QJsonValue &v : files) {
+            const QJsonObject f = v.toObject();
+            if (f.value(QStringLiteral("name")).toString().trimmed().toLower() == wantName)
+                return f.value(QStringLiteral("path")).toString();
+        }
+    }
+    return QString();
 }
 
 void NeteaseApi::batchStart(const QJSValue &songs, const QString &level,

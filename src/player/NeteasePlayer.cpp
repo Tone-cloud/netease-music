@@ -281,6 +281,13 @@ static bool hasSystemPlayerSymbols() {
     return true;
 }
 
+bool NeteasePlayer::embeddedAvailable() const {
+    if (qEnvironmentVariableIsSet("NETEASE_FORCE_SYSTEM_PLAYER")) return false;
+    const QString dir = QStringLiteral("/userdata/PenMods/qml/FFmpegPlayer");
+    return QFileInfo::exists(dir + QStringLiteral("/qmldir"))
+           && QFileInfo::exists(dir + QStringLiteral("/libffmpegplayerplugin.so"));
+}
+
 NeteasePlayer *NeteasePlayer::s_instance = nullptr;
 
 NeteasePlayer *NeteasePlayer::instance() { return s_instance; }

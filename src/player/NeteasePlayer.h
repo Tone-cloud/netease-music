@@ -35,6 +35,8 @@ class NeteasePlayer : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString source READ source NOTIFY sourceChanged)
     Q_PROPERTY(QString errorString READ errorString NOTIFY errorOccurred)
+    // 设备是否部署了 PenMods 内嵌 FFmpeg 播放器（/userdata/PenMods/qml/FFmpegPlayer）
+    Q_PROPERTY(bool embeddedAvailable READ embeddedAvailable CONSTANT)
 
 public:
     explicit NeteasePlayer(QObject *parent = nullptr);
@@ -45,6 +47,7 @@ public:
 
     QString source() const { return m_source; }
     QString errorString() const { return m_errorString; }
+    bool embeddedAvailable() const;
 
 public slots:
     /// 播放本地文件（下载后的歌曲或本地音乐）

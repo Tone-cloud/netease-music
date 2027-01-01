@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QPair>
 #include <QString>
+#include <QVariant>
 
 class QJSEngine;
 class NeteaseDownloads;
@@ -120,6 +121,8 @@ public:
     Q_INVOKABLE void cache(const QJSValue &id, const QString &name, const QString &artist,
                            const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void downloadList(const QJSValue &onSuccess, const QJSValue &onError);
+    // 同步查已下载文件：优先按歌曲 id，匹配不到再按歌名（切歌时兜底解析本地路径）
+    Q_INVOKABLE QString localPathOf(const QVariant &id, const QString &name);
     Q_INVOKABLE void batchStart(const QJSValue &songs, const QString &level,
                                 const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void batchStatus(const QJSValue &onSuccess, const QJSValue &onError);

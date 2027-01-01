@@ -16,12 +16,49 @@ Rectangle {
     // 插件管理器会注入 pluginName
     property string pluginName: ""
 
-    // ── 全局播放器（只负责宿主系统播放器桥接；队列由本文件维护）──
+    // ── 全局播放器 ──
+    // 优先使用 PenMods 内嵌 FFmpeg 引擎（AudioEngine，由插件 C++ 侧创建、不随页面销毁），
+    // 由插件完全控制队列与切歌；设备未部署 FFmpegPlayer 时回退宿主系统播放器。
     NeteasePlayer {
-        id: player
-        onSourceChanged: root.handleSourceChanged()
-        onFinished: Qt.callLater(root.handleTrackFinished)
-        onErrorOccurred: function(msg) { root.handlePlayerError(msg) }
+        id: sysPlayer
+        onSourceChanged: if (!root.usingFfmpeg) root.handleSourceChanged()
+        onFinished: if (!root.usingFfmpeg) Qt.callLater(root.handleTrackFinished)
+        onErrorOccurred: function(msg) { if (!root.usingFfmpeg) root.handlePlayerError(msg) }
+    }
+
+    // 退出插件页（宿主会销毁页面）时停止内嵌引擎并释放媒体会话，避免留下无法控制的播放
+    Component.onDestruction: {
+        root.endMediaSession()
+        if (root.usingFfmpeg && root.player) root.player.stop()
+    }
+
+    readonly property bool ffmpegEngineReady: (typeof AudioEngine !== "undefined"
+                                               && AudioEngine !== null
+                                               && AudioEngine.ready === true)
+    property bool forceSystemPlayer: false
+    readonly property bool usingFfmpeg: ffmpegEngineReady && !forceSystemPlayer
+    property var player: usingFfmpeg ? AudioEngine : sysPlayer
+    property bool mediaSessionOwned: false
+
+    Connections {
+        target: root.usingFfmpeg ? AudioEngine : null
+        function onSourceChanged() { root.handleSourceChanged() }
+        function onFinished() { Qt.callLater(root.handleTrackFinished) }
+        function onErrorOccurred(message) { root.handleFfmpegError(message) }
+    }
+
+    // PenMods 媒体会话（系统下拉面板音乐控制区）：面板上的上一首 / 下一首走插件队列逻辑
+    Connections {
+        target: (typeof mediaSession !== "undefined" && mediaSession !== null) ? mediaSession : null
+        function onPlayRequested() { if (root.playState !== "playing") root.togglePlayPause() }
+        function onPauseRequested() { if (root.playState === "playing") root.togglePlayPause() }
+        function onToggleRequested() { root.togglePlayPause() }
+        function onNextRequested() { root.playNext(false) }
+        function onPrevRequested() { root.playPrev(false) }
+        function onStopRequested() { root.stopPlayback() }
+        function onSeekRequested(position) { root.seekTo(position) }
+        function onOpenRequested() { root.navigateTo("player") }
+        function onSessionRevoked() { root.handleMediaSessionRevoked() }
     }
 
     // ── 页面路由 ──
@@ -413,7 +450,7 @@ Rectangle {
             anchors.fill: parent
             sourceComponent: Component {
                 Pages.LocalMusicPage {
-                    player: root.globalPlayer
+                    player: sysPlayer
                     offlineMode: root.offlineMode
                     onBackClicked: root.goBack()
                     onPlayLocal: function(file, contextSongs) { root.playLocal(file, contextSongs) }
@@ -705,6 +742,7 @@ Rectangle {
         if (ok) {
             root.playPosition = ms
             root.updateLyricAt(ms)
+            root.syncMediaSession()
         } else {
             root.showToast("当前系统播放器暂不支持拖动进度")
         }
@@ -718,9 +756,29 @@ Rectangle {
         if (!song) return ""
         if (song.localPath && song.localPath !== "") return song.localPath
         if (song.isLocal) return ""
-        return root.downloadedPaths[String(song.id)]
-                || root.downloadedPathsByName[String(song.name || "").trim().toLowerCase()]
-                || ""
+        var idKey = (song.id !== undefined && song.id !== null) ? String(song.id) : ""
+        var nameKey = String(song.name || "").trim().toLowerCase()
+        var p = ""
+        if (idKey !== "") p = root.downloadedPaths[idKey] || ""
+        if ((!p || p === "") && nameKey !== "") p = root.downloadedPathsByName[nameKey] || ""
+        if (!p || p === "") {
+            // 已下载列表兜底（避免地图尚未刷新 / 名称匹配偏差时误判未下载）
+            for (var i = 0; i < root.downloadedFiles.length; ++i) {
+                var f = root.downloadedFiles[i]
+                if (!f || !f.path) continue
+                if ((idKey !== "" && String(f.id) === idKey && String(f.id) !== "")
+                        || (nameKey !== "" && String(f.name || "").trim().toLowerCase() === nameKey)) {
+                    p = f.path
+                    break
+                }
+            }
+        }
+        if ((!p || p === "") && idKey !== "" && typeof ApiClient !== "undefined" && ApiClient
+                && typeof ApiClient.localPathOf === "function") {
+            // 同步查询本地库（刚下载完成但列表还没刷新时也能立刻切歌）
+            p = ApiClient.localPathOf(song.id, song.name || "") || ""
+        }
+        return p || ""
     }
 
     function ensureSongPath(song) {
@@ -772,7 +830,12 @@ Rectangle {
         root.playDuration = 0
         root.playState = "loading"
         root.playStatus = "正在打开歌曲..."
+        if (root.usingFfmpeg) {
+            // 内嵌引擎走独立音频输出：先暂停宿主系统播放器，避免两路声音互相抢占
+            if (sysPlayer.source !== "" && sysPlayer.hostPlayState() === 0) sysPlayer.togglePause()
+        }
         player.play(path)
+        root.syncMediaSession()
     }
 
     function playCurrent() {
@@ -836,6 +899,7 @@ Rectangle {
             if (auto) {
                 root.playState = "idle"
                 root.playStatus = "本歌单已播放完毕"
+                root.syncMediaSession()
                 root.showToast("本歌单已播放完毕")
             } else {
                 root.showToast("没有可播放的已下载歌曲")
@@ -864,21 +928,23 @@ Rectangle {
             player.togglePause()
             root.playState = "paused"
             root.playStatus = "已暂停"
+            root.syncMediaSession()
         } else if (root.playState === "paused") {
             player.togglePause()
             root.playState = "playing"
             root.playStatus = "正在播放"
+            root.syncMediaSession()
         } else {
             startPlayback()
         }
     }
 
     function handleSourceChanged() {
-        root.playState = "playing"
-        root.playStatus = "正在播放"
-        // 系统播放页（或插件内）切换歌曲后，按实际播放路径同步当前歌曲与队列下标
         var src = String(player.source || "")
         if (src === "") return
+        root.playState = "playing"
+        root.playStatus = "正在播放"
+        // 切歌（插件内 / 系统面板 / 外部引擎）后，按实际播放路径同步当前歌曲与队列下标
         var norm = src.replace(/\\/g, "/")
         var i
         for (i = 0; i < root.playlist.length; ++i) {
@@ -888,6 +954,7 @@ Rectangle {
                     root.currentIndex = i
                     root.currentSong = root.playlist[i]
                 }
+                root.syncMediaSession()
                 return
             }
         }
@@ -903,8 +970,77 @@ Rectangle {
                 root.playlist = [song]
                 root.currentIndex = 0
                 root.currentSong = song
+                root.syncMediaSession()
                 return
             }
+        }
+        root.syncMediaSession()
+    }
+
+    function hasMediaSession() {
+        return typeof mediaSession !== "undefined" && mediaSession !== null
+    }
+
+    // 把当前播放状态同步到 PenMods 媒体会话（仅内嵌 FFmpeg 引擎模式；系统播放器回退模式会与宿主冲突）
+    function syncMediaSession() {
+        if (!root.hasMediaSession()) return
+        if (!root.usingFfmpeg) return
+        if (!root.mediaSessionOwned) {
+            if (!root.currentSong || root.playState === "idle" || root.playState === "error") return
+            if (mediaSession.begin("com.netease.music") === false) return
+            root.mediaSessionOwned = true
+        }
+        var song = root.currentSong
+        if (song) {
+            mediaSession.title = song.name || ""
+            mediaSession.artist = song.artist || ""
+            mediaSession.album = song.album || ""
+            mediaSession.cover = song.cover || ""
+            if (root.playDuration > 0) mediaSession.duration = Math.round(root.playDuration)
+            else if (song.duration) mediaSession.duration = Math.round(song.duration)
+            mediaSession.position = Math.round(root.playPosition || 0)
+            if (typeof mediaSession.setLyrics === "function")
+                mediaSession.setLyrics(root.currentLyric || "", "")
+        }
+        mediaSession.playState = root.playState === "playing" ? 1
+                                : (root.playState === "paused" ? 2 : 0)
+    }
+
+    function endMediaSession() {
+        if (!root.hasMediaSession()) return
+        if (!root.mediaSessionOwned) return
+        root.mediaSessionOwned = false
+        if (typeof mediaSession.end === "function") mediaSession.end("com.netease.music")
+    }
+
+    function stopPlayback() {
+        if (root.usingFfmpeg) player.stop()
+        else if (sysPlayer.hostPlayState() === 0) sysPlayer.togglePause()
+        root.playState = "idle"
+        root.playStatus = "已停止"
+        root.playPosition = 0
+        root.endMediaSession()
+    }
+
+    function handleMediaSessionRevoked() {
+        root.mediaSessionOwned = false
+        if (root.usingFfmpeg) player.stop()
+        root.playState = "idle"
+        root.playStatus = "已停止"
+        root.playPosition = 0
+    }
+
+    function handleFfmpegError(message) {
+        console.log("[player] ffmpeg engine error:", message)
+        if (!root.usingFfmpeg) return
+        // 内嵌引擎出错：永久回退到系统播放器并重播当前歌曲
+        root.endMediaSession()
+        if (root.player && typeof root.player.stop === "function") root.player.stop()
+        root.forceSystemPlayer = true
+        root.showToast("外部播放器不可用，已切换系统播放器")
+        if (root.currentSong) {
+            root.playState = "idle"
+            Qt.callLater(root.startPlayback)
         }
     }
 
@@ -977,6 +1113,7 @@ Rectangle {
             if (dur > 0) root.playDuration = dur
             root.updateLyricAt(pos)
         }
+        if (root.usingFfmpeg) root.syncMediaSession()
     }
 
     // ── 歌词 ──
