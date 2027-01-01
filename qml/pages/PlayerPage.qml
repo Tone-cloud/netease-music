@@ -1,29 +1,26 @@
 import QtQuick 2.12
-import NeteasePlayer 1.0
 import "../components"
 
-/**
- * 播放页（网易云风格）：
- * 旋转黑胶封面 + 歌曲信息/歌词 + 进度条 + 插件队列控制（上一首/播放暂停/下一首/下载/队列）
- * 播放队列完全由插件维护，宿主系统播放器只负责解码播放。
- */
+// 播放页（黑胶 + 歌词 + 全宽底部控制栏）
 Rectangle {
     id: playerPage
     objectName: "player"
     width: Theme.screenWidth
     height: Theme.screenHeight
-    color: Theme.bgPrimary
+    color: Theme.cBg
     clip: true
 
     signal backClicked()
     signal prevClicked()
     signal nextClicked()
     signal playPauseClicked()
-    signal replayClicked()
+    signal commentClicked()
+    signal likeClicked()
+    signal repeatToggled()
     signal downloadRequested(var song, bool withLyrics)
-    signal queueIndexClicked(int index)
+    signal queueClicked()
+    signal seekRequested(real ms)
 
-    property NeteasePlayer player: null
     property var currentSong: null
     property var playlist: []
     property int currentIndex: -1
@@ -31,20 +28,35 @@ Rectangle {
     property string statusMessage: ""
     property real positionMs: 0
     property real durationMs: 0
+    property string prevLyric: ""
     property string currentLyric: ""
     property string nextLyric: ""
     property bool hasLyrics: false
-    property bool queueVisible: false
+    property bool liked: false
+    property int commentCount: 0
+    property bool repeatAll: false
+    property bool isLoggedIn: false
+    property int downloadTick: 0
     property var pathResolver: null
+    property real dragPos: -1
 
-    function songHasLocal(song) {
-        if (!song) return false
-        if (playerPage.pathResolver) {
-            var p = playerPage.pathResolver(song)
-            return p !== undefined && p !== null && p !== ""
+    readonly property bool playing: playState === "playing"
+    readonly property bool hasSong: currentSong !== null && currentSong !== undefined
+    readonly property bool cached: computeCached()
+    readonly property bool showSq: hasSong && (currentSong.sq === true || currentSong.hq === true)
+    readonly property real shownPos: dragPos >= 0 ? dragPos : positionMs
+    readonly property real ratio: durationMs > 0 ? Math.max(0, Math.min(1, shownPos / durationMs)) : 0
+
+    function computeCached() {
+        var tick = downloadTick
+        if (!hasSong) return false
+        if (currentSong.downloaded === true) return true
+        if (currentSong.localPath && currentSong.localPath !== "") return true
+        if (pathResolver) {
+            var p = pathResolver(currentSong)
+            if (p !== undefined && p !== null && p !== "") return true
         }
-        return (song.localPath !== undefined && song.localPath !== null && song.localPath !== "")
-                || song.downloaded === true
+        return false
     }
 
     function fmtTime(ms) {
@@ -55,583 +67,382 @@ Rectangle {
         return (m < 10 ? "0" + m : "" + m) + ":" + (s < 10 ? "0" + s : "" + s)
     }
 
-    // 背景红色柔光
+    function fmtCount(n) {
+        var v = Number(n || 0)
+        if (v <= 0) return "评论"
+        if (v >= 10000) {
+            var s = (v / 10000).toFixed(1)
+            if (s.charAt(s.length - 1) === "0") s = s.substring(0, s.length - 2)
+            return s + "万"
+        }
+        return String(v)
+    }
+
+    onCurrentSongChanged: {
+        disc.rotation = 0
+        playerPage.dragPos = -1
+    }
+
+    // ── 背景：模糊封面 + 暗色渐变光效 ──
+    Image {
+        anchors.fill: parent
+        visible: playerPage.hasSong && !!playerPage.currentSong.cover
+        source: playerPage.hasSong && playerPage.currentSong.cover ? playerPage.currentSong.cover : ""
+        sourceSize.width: 12
+        sourceSize.height: 12
+        fillMode: Image.Stretch
+        smooth: true
+        opacity: 0.45
+    }
+    Image {
+        anchors.fill: parent
+        source: Theme.bgSource(1)
+        sourceSize.width: 320
+        sourceSize.height: 170
+        smooth: true
+    }
+
+    // ── 顶栏 ──
     Rectangle {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 150
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: "#38C62F2F" }
-            GradientStop { position: 0.5; color: "#16C62F2F" }
-            GradientStop { position: 1.0; color: "#000C0D12" }
+        x: 5; y: 2; width: 24; height: 20; radius: 10
+        color: backMouse.pressed ? Theme.cSurface2 : Theme.cSurface
+        border.width: 1; border.color: Theme.cBorder
+        AppIcon { anchors.centerIn: parent; size: 12; name: "chevron-left"; color: Theme.cText }
+        MouseArea {
+            id: backMouse
+            anchors.fill: parent
+            anchors.margins: -2
+            onClicked: playerPage.backClicked()
         }
     }
-
-    TopBar {
-        id: topBar
-        title: "正在播放"
-        subtitle: playerPage.playlist.length > 0
-                  ? ("插件队列 · " + (playerPage.currentIndex + 1) + " / " + playerPage.playlist.length)
-                  : "暂无播放队列"
-        actionText: "队列"
-        actionVisible: playerPage.playlist.length > 0
-        onBackClicked: playerPage.backClicked()
-        onActionClicked: playerPage.queueVisible = true
+    Text {
+        x: 35; y: 8
+        text: "NOW PLAYING"
+        color: Theme.cOff
+        font.pixelSize: 6
+        font.letterSpacing: 1.5
+        font.weight: Font.Medium
+        font.family: Theme.fontFamily
     }
 
-    // ── 旋转唱片 ──
-    Item {
-        id: discBox
-        x: 14
-        y: 40
-        width: 78
-        height: 78
-
-        // 播放中发光环
-        Rectangle {
+    // 评论入口
+    Rectangle {
+        x: 214; y: 2; width: 66; height: 20; radius: 10
+        color: commentMouse.pressed ? Theme.cSurface2 : Theme.cSurface
+        border.width: 1; border.color: Theme.cBorder
+        Row {
             anchors.centerIn: parent
-            width: 82
-            height: 82
-            radius: 41
-            color: "transparent"
-            border.color: Theme.withAlpha(Theme.primaryLight, 0.55)
-            border.width: 2
-            visible: playerPage.playState === "playing"
-        }
-
-        Rectangle {
-            id: discPlate
-            anchors.centerIn: parent
-            width: 74
-            height: 74
-            radius: 37
-            color: "#141419"
-            border.color: "#2E2E3A"
-            border.width: 1
-
-            // 唱片纹路
-            Rectangle { anchors.centerIn: parent; width: 64; height: 64; radius: 32; color: "transparent"; border.color: "#25252F"; border.width: 1 }
-            Rectangle { anchors.centerIn: parent; width: 56; height: 56; radius: 28; color: "transparent"; border.color: "#22222C"; border.width: 1 }
-            Rectangle { anchors.centerIn: parent; width: 48; height: 48; radius: 24; color: "transparent"; border.color: "#2A2A36"; border.width: 1 }
-
-            // 封面
-            Rectangle {
-                anchors.centerIn: parent
-                width: 44
-                height: 44
-                radius: 9
-                clip: true
-                color: Theme.bgTertiary
-
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Theme.withAlpha(Theme.primary, 0.8) }
-                    GradientStop { position: 1.0; color: Theme.gradientDeep }
-                }
-
-                Image {
-                    anchors.fill: parent
-                    source: playerPage.currentSong && playerPage.currentSong.cover ? playerPage.currentSong.cover : ""
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: true
-                    visible: playerPage.currentSong != null && !!playerPage.currentSong.cover
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    text: "♪"
-                    color: "#CCFFFFFF"
-                    font.pixelSize: Theme.fontLarge
-                    font.family: Theme.fontFamily
-                    visible: !playerPage.currentSong || !playerPage.currentSong.cover
-                }
-            }
-
-            // 中心轴
-            Rectangle {
-                anchors.centerIn: parent
-                width: 7
-                height: 7
-                radius: 3.5
-                color: "#F2F3F7"
-                border.color: Theme.primary
-                border.width: 1
-                z: 2
-            }
-
-            RotationAnimation on rotation {
-                running: playerPage.playState === "playing"
-                loops: Animation.Infinite
-                from: 0
-                to: 360
-                duration: 14000
-                easing.type: Easing.Linear
-            }
-        }
-    }
-
-    onCurrentSongChanged: if (discPlate) discPlate.rotation = 0
-
-    // ── 歌曲信息 + 歌词 ──
-    Item {
-        x: 108
-        y: 30
-        width: 202
-        height: 88
-
-        Text {
-            id: titleText
-            width: parent.width
-            text: playerPage.currentSong ? (playerPage.currentSong.name || "未知歌曲") : "还未开始播放"
-            color: Theme.textPrimary
-            font.pixelSize: Theme.fontBody
-            font.bold: true
-            font.family: Theme.fontFamily
-            elide: Text.ElideRight
-            maximumLineCount: 1
-        }
-
-        Text {
-            id: artistText
-            anchors.top: titleText.bottom
-            anchors.topMargin: 1
-            width: parent.width
-            text: playerPage.currentSong
-                  ? ((playerPage.currentSong.artist || "未知歌手")
-                     + (playerPage.currentSong.album ? " · " + playerPage.currentSong.album : ""))
-                  : "从歌单或搜索中选择歌曲"
-            color: Theme.textSecondary
-            font.pixelSize: Theme.fontTiny
-            font.family: Theme.fontFamily
-            elide: Text.ElideRight
-            maximumLineCount: 1
-        }
-
-        // 歌词/状态卡片
-        Rectangle {
-            anchors.top: artistText.bottom
-            anchors.topMargin: 6
-            width: parent.width
-            height: 48
-            radius: 10
-            color: Theme.withAlpha(Theme.bgCard, 0.72)
-            border.color: Theme.border
-            border.width: 1
-            clip: true
-
-            // 当前歌词
+            spacing: 3
+            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 10; name: "message"; color: Theme.cSub }
             Text {
-                id: lyricMain
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.top: parent.top
-                anchors.topMargin: 6
-                text: {
-                    if (playerPage.playState === "error" && playerPage.statusMessage !== "")
-                        return playerPage.statusMessage
-                    if (playerPage.hasLyrics)
-                        return playerPage.currentLyric
-                    if (playerPage.playState === "loading" || playerPage.playState === "playing" || playerPage.playState === "paused")
-                        return playerPage.statusMessage !== "" ? playerPage.statusMessage : "正在播放"
-                    return playerPage.currentSong ? (playerPage.currentSong.downloaded ? "已下载，点击播放" : "未下载，点击下载按钮") : "选择一首歌开始播放"
-                }
-                color: playerPage.playState === "error" ? Theme.error
-                       : (playerPage.hasLyrics ? Theme.primaryLight : Theme.textSecondary)
-                font.pixelSize: Theme.fontSmall
-                font.bold: playerPage.hasLyrics || playerPage.playState === "error"
-                font.family: Theme.fontFamily
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
-
-            // 下一句歌词
-            Text {
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.right: parent.right
-                anchors.rightMargin: 8
-                anchors.top: lyricMain.bottom
-                anchors.topMargin: 3
-                visible: playerPage.hasLyrics && playerPage.nextLyric !== ""
-                text: playerPage.nextLyric
-                color: Theme.textTertiary
-                font.pixelSize: Theme.fontTiny
-                font.family: Theme.fontFamily
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
-
-            // 状态提示行（无歌词时显示播放状态）
-            Row {
-                anchors.left: parent.left
-                anchors.leftMargin: 8
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 5
-                spacing: 5
-                visible: !playerPage.hasLyrics
-
-                Rectangle {
-                    width: 6
-                    height: 6
-                    radius: 3
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: playerPage.playState === "playing" ? Theme.success
-                           : (playerPage.playState === "paused" ? Theme.warning
-                              : (playerPage.playState === "error" ? Theme.error : Theme.primary))
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: playerPage.playState === "loading" ? "正在加载..."
-                          : (playerPage.playState === "playing" ? "正在播放"
-                             : (playerPage.playState === "paused" ? "已暂停"
-                                : (playerPage.playState === "error" ? "播放出错" : "等待播放")))
-                    color: Theme.textTertiary
-                    font.pixelSize: Theme.fontTiny
-                    font.family: Theme.fontFamily
-                }
-            }
-        }
-    }
-
-    // ── 进度条 ──
-    Item {
-        id: progressRow
-        x: 16
-        y: 119
-        width: parent.width - 32
-        height: 14
-
-        Text {
-            id: curTimeText
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: 30
-            text: fmtTime(playerPage.positionMs)
-            color: Theme.textTertiary
-            font.pixelSize: Theme.fontTiny
-            font.family: Theme.fontFamily
-        }
-
-        Rectangle {
-            id: progressTrack
-            anchors.left: curTimeText.right
-            anchors.leftMargin: 4
-            anchors.right: durTimeText.left
-            anchors.rightMargin: 4
-            anchors.verticalCenter: parent.verticalCenter
-            height: 3
-            radius: 2
-            color: Theme.border
-
-            Rectangle {
-                width: parent.width * (playerPage.durationMs > 0
-                                       ? Math.max(0, Math.min(1, playerPage.positionMs / playerPage.durationMs)) : 0)
-                height: parent.height
-                radius: 2
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: Theme.primary }
-                    GradientStop { position: 1.0; color: Theme.primaryLight }
-                }
-            }
-            Rectangle {
-                visible: playerPage.durationMs > 0
-                width: 7
-                height: 7
-                radius: 4
-                color: "white"
-                border.color: Theme.primary
-                border.width: 1
                 anchors.verticalCenter: parent.verticalCenter
-                x: parent.width * (playerPage.durationMs > 0
-                                   ? Math.max(0, Math.min(1, playerPage.positionMs / playerPage.durationMs)) : 0) - 3
+                text: playerPage.fmtCount(playerPage.commentCount)
+                color: Theme.cText
+                font.pixelSize: 9
+                font.family: Theme.fontFamily
             }
         }
-
-        Text {
-            id: durTimeText
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            width: 30
-            horizontalAlignment: Text.AlignRight
-            text: fmtTime(playerPage.durationMs)
-            color: Theme.textTertiary
-            font.pixelSize: Theme.fontTiny
-            font.family: Theme.fontFamily
+        MouseArea {
+            id: commentMouse
+            anchors.fill: parent
+            anchors.margins: -1
+            onClicked: playerPage.commentClicked()
         }
     }
 
-    // ── 底部控制按钮 ──
+    // 红心
+    Rectangle {
+        x: 286; y: 2; width: 28; height: 20; radius: 10
+        color: playerPage.liked ? Theme.cRedTint : Theme.cSurface
+        border.width: 1
+        border.color: playerPage.liked ? Theme.cRedLine : Theme.cBorder
+        scale: likeMouse.pressed ? 0.9 : 1.0
+        Behavior on scale { NumberAnimation { duration: 80 } }
+        AppIcon {
+            anchors.centerIn: parent; size: 12; name: "heart"
+            color: playerPage.liked ? Theme.cRed : Theme.cSub
+            filled: playerPage.liked
+        }
+        MouseArea {
+            id: likeMouse
+            anchors.fill: parent
+            anchors.margins: -2
+            onClicked: playerPage.likeClicked()
+        }
+    }
+
+    // ── 黑胶唱片 ──
+    Rectangle { x: 8; y: 26; width: 108; height: 108; radius: 54; color: "#1AE0453C" }
     Item {
-        id: controls
-        x: 0
-        y: 133
-        width: parent.width
-        height: 36
+        id: disc
+        x: 14; y: 32; width: 96; height: 96
 
-        // 上一首
         Rectangle {
-            id: prevBtn
-            x: 64
-            anchors.verticalCenter: parent.verticalCenter
-            width: 28
-            height: 28
-            radius: 14
-            color: prevMouse.pressed ? Theme.bgCardHover : Theme.bgCard
-            border.color: Theme.borderLight
-            border.width: 1
-
-            Text {
-                anchors.centerIn: parent
-                text: "|<"
-                color: Theme.textPrimary
-                font.pixelSize: Theme.fontSmall
-                font.bold: true
-                font.family: Theme.fontFamily
-            }
-            MouseArea {
-                id: prevMouse
-                anchors.fill: parent
-                anchors.margins: -4
-                onClicked: playerPage.prevClicked()
-            }
+            anchors.fill: parent; radius: 48
+            color: "#0C0E14"; border.width: 1; border.color: "#2E3342"
+        }
+        CoverArt {
+            anchors.centerIn: parent
+            width: 76; height: 76; circular: true; radius: 38
+            source: playerPage.hasSong && playerPage.currentSong.cover ? playerPage.currentSong.cover : ""
+            fallbackA: "#D8493F"; fallbackB: "#6E1414"
+        }
+        Rectangle { anchors.centerIn: parent; width: 92; height: 92; radius: 46; color: "transparent"; border.width: 1; border.color: "#18FFFFFF" }
+        Rectangle { anchors.centerIn: parent; width: 86; height: 86; radius: 43; color: "transparent"; border.width: 1; border.color: "#10FFFFFF" }
+        Rectangle {
+            anchors.centerIn: parent
+            width: 11; height: 11; radius: 5.5
+            color: Theme.cBg; border.width: 2; border.color: "#3A3F4E"
         }
 
-        // 播放 / 暂停（主按钮）
-        Rectangle {
-            id: playBtn
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.verticalCenter: parent.verticalCenter
-            width: 36
-            height: 36
-            radius: 18
-            gradient: Gradient {
-                GradientStop { position: 0.0; color: Theme.primaryLight }
-                GradientStop { position: 1.0; color: Theme.primary }
-            }
-            border.color: "#33FFFFFF"
-            border.width: 1
-            scale: playMouse.pressed ? 0.92 : 1.0
-            Behavior on scale { NumberAnimation { duration: 80 } }
+        RotationAnimation on rotation {
+            running: playerPage.playing
+            loops: Animation.Infinite
+            from: 0
+            to: 360
+            duration: 20000
+            easing.type: Easing.Linear
+        }
+    }
 
+    // 唱臂
+    Item {
+        x: 106; y: 22
+        Rectangle { width: 9; height: 9; radius: 4.5; color: "#2A2E3A"; border.width: 1; border.color: "#4A5062" }
+        Item {
+            id: tonearm
+            x: 3; y: 3.5
+            property real armAngle: playerPage.playing ? 28 : 6
+            Behavior on armAngle { NumberAnimation { duration: 180 } }
+            transform: Rotation { origin.x: 0; origin.y: 0; angle: tonearm.armAngle }
+            Rectangle { width: 3; height: 46; radius: 1.5; color: "#B7BDCB" }
+            Rectangle { y: 42; x: -3; width: 9; height: 12; radius: 2; color: "#D5DAE4" }
+        }
+    }
+
+    // ── 歌曲信息 ──
+    Text {
+        x: 122; y: 28; width: 192
+        text: playerPage.hasSong ? (playerPage.currentSong.name || "未知歌曲") : "还未开始播放"
+        color: Theme.cBright
+        font.pixelSize: 15
+        font.weight: Font.DemiBold
+        font.family: Theme.fontFamily
+        elide: Text.ElideRight
+        maximumLineCount: 1
+    }
+    Text {
+        x: 122; y: 49; width: 192
+        text: playerPage.hasSong
+              ? ((playerPage.currentSong.artist || "未知歌手")
+                 + (playerPage.currentSong.album ? " · " + playerPage.currentSong.album : ""))
+              : "从歌单或搜索中选择歌曲"
+        color: Theme.cSub
+        font.pixelSize: 9
+        font.family: Theme.fontFamily
+        elide: Text.ElideRight
+        maximumLineCount: 1
+    }
+
+    Row {
+        x: 122; y: 63
+        spacing: 4
+        Rectangle {
+            visible: playerPage.showSq
+            width: 22; height: 12; radius: 3
+            color: Theme.cGoldBg; border.width: 1; border.color: Theme.cGoldLine
             Text {
                 anchors.centerIn: parent
-                text: playerPage.playState === "playing" ? "||" : "▶"
-                color: "white"
-                font.pixelSize: playerPage.playState === "playing" ? Theme.fontSmall : Theme.fontMedium
-                font.bold: true
+                text: "SQ"
+                color: Theme.cGold
+                font.pixelSize: 6
+                font.weight: Font.Medium
                 font.family: Theme.fontFamily
-            }
-            MouseArea {
-                id: playMouse
-                anchors.fill: parent
-                anchors.margins: -4
-                onClicked: playerPage.playPauseClicked()
             }
         }
-
-        // 下一首
         Rectangle {
-            id: nextBtn
-            x: 216
-            anchors.verticalCenter: parent.verticalCenter
-            width: 28
-            height: 28
-            radius: 14
-            color: nextMouse.pressed ? Theme.bgCardHover : Theme.bgCard
-            border.color: Theme.borderLight
+            visible: playerPage.hasSong
+            width: playerPage.cached ? 34 : 40
+            height: 12; radius: 3
+            color: playerPage.cached ? Theme.cGreenBg : Theme.cRedTint
             border.width: 1
-
+            border.color: playerPage.cached ? Theme.cGreenLine : Theme.cRedLine
             Text {
                 anchors.centerIn: parent
-                text: ">|"
-                color: Theme.textPrimary
-                font.pixelSize: Theme.fontSmall
-                font.bold: true
+                text: playerPage.cached ? "已缓存" : "↓ 下载"
+                color: playerPage.cached ? Theme.cGreen : Theme.cRedSoft
+                font.pixelSize: 6
                 font.family: Theme.fontFamily
             }
             MouseArea {
-                id: nextMouse
                 anchors.fill: parent
-                anchors.margins: -4
-                onClicked: playerPage.nextClicked()
-            }
-        }
-
-        // 下载 / 已下载
-        Rectangle {
-            id: downloadBtn
-            anchors.right: parent.right
-            anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            width: 58
-            height: 26
-            radius: 13
-            color: downloadMouse.pressed ? Theme.bgCardHover : Theme.bgCard
-            border.color: playerPage.currentSong && playerPage.currentSong.downloaded === true
-                         ? Theme.withAlpha(Theme.success, 0.7) : Theme.primary
-            border.width: 1
-
-            Text {
-                anchors.centerIn: parent
-                text: playerPage.currentSong && playerPage.currentSong.downloaded === true ? "已下载" : "↓ 下载"
-                color: playerPage.currentSong && playerPage.currentSong.downloaded === true
-                       ? Theme.success : Theme.primaryLight
-                font.pixelSize: Theme.fontTiny
-                font.bold: true
-                font.family: Theme.fontFamily
-            }
-            MouseArea {
-                id: downloadMouse
-                anchors.fill: parent
-                anchors.margins: -3
+                anchors.margins: -2
+                enabled: !playerPage.cached
                 onClicked: if (playerPage.currentSong) playerPage.downloadRequested(playerPage.currentSong, true)
             }
         }
     }
 
-    // ── 播放队列弹层 ──
+    // ── 歌词（上一句 / 当前 / 下一句）──
+    Text {
+        x: 122; y: 80; width: 190
+        visible: playerPage.hasLyrics && playerPage.prevLyric !== ""
+        text: playerPage.prevLyric
+        color: Theme.cOff
+        opacity: 0.62
+        font.pixelSize: 8
+        font.family: Theme.fontFamily
+        elide: Text.ElideRight
+        maximumLineCount: 1
+    }
+    Text {
+        x: 122; y: 92; width: 190
+        text: {
+            if (playerPage.playState === "error" && playerPage.statusMessage !== "")
+                return playerPage.statusMessage
+            if (playerPage.hasLyrics) return playerPage.currentLyric
+            if (playerPage.playState === "idle" && playerPage.hasSong)
+                return playerPage.cached ? "已下载，点击播放" : "未下载，下载后即可播放"
+            return playerPage.statusMessage !== "" ? playerPage.statusMessage : "暂无歌词"
+        }
+        color: playerPage.playState === "error" ? Theme.error
+               : (playerPage.hasLyrics ? Theme.cBright : (playerPage.hasSong ? Theme.cSub : Theme.cOff))
+        font.pixelSize: playerPage.hasLyrics ? 12 : 10
+        font.weight: playerPage.hasLyrics ? Font.DemiBold : Font.Normal
+        font.family: Theme.fontFamily
+        elide: Text.ElideRight
+        maximumLineCount: 1
+    }
+    Text {
+        x: 122; y: 110; width: 190
+        visible: playerPage.hasLyrics && playerPage.nextLyric !== ""
+        text: playerPage.nextLyric
+        color: Theme.cSub
+        font.pixelSize: 9
+        font.family: Theme.fontFamily
+        elide: Text.ElideRight
+        maximumLineCount: 1
+    }
+
+    // ── 底部全宽控制栏 ──
     Rectangle {
-        id: queuePanel
-        visible: playerPage.queueVisible
-        anchors.fill: parent
-        color: Theme.bgOverlay
-        z: 60
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: playerPage.queueVisible = false
+        x: 0; y: 126; width: 320; height: 44
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#10121A" }
+            GradientStop { position: 1.0; color: "#07080C" }
         }
+        Rectangle { width: parent.width; height: 1; color: "#242834" }
+    }
 
-        Rectangle {
-            width: 256
-            height: 132
-            radius: 16
-            color: Theme.bgSecondary
-            border.color: Theme.borderLight
-            border.width: 1
+    // 进度条
+    Rectangle {
+        x: 16; y: 132; width: 288; height: 3; radius: 1.5
+        color: "#2A2E3A"
+    }
+    Rectangle {
+        x: 16; y: 132; width: 288 * playerPage.ratio; height: 3; radius: 1.5
+        visible: playerPage.ratio > 0
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: "#FF7A70" }
+            GradientStop { position: 1.0; color: Theme.cRed }
+        }
+    }
+    Rectangle {
+        x: 16 + 288 * playerPage.ratio - 4
+        y: 129.5
+        width: 8; height: 8; radius: 4
+        color: "#FFFFFF"; border.width: 2; border.color: Theme.cRed
+        visible: playerPage.hasSong && playerPage.durationMs > 0
+    }
+    MouseArea {
+        x: 8; y: 128; width: 304; height: 18
+        enabled: playerPage.durationMs > 0
+        preventStealing: true
+        function posFromX(mx) {
+            var r = Math.max(0, Math.min(1, (mx - 8) / 288))
+            return r * playerPage.durationMs
+        }
+        onPressed: playerPage.dragPos = posFromX(mouse.x)
+        onPositionChanged: if (pressed) playerPage.dragPos = posFromX(mouse.x)
+        onReleased: {
+            var ms = playerPage.dragPos
+            playerPage.dragPos = -1
+            if (ms >= 0) playerPage.seekRequested(ms)
+        }
+        onCanceled: playerPage.dragPos = -1
+    }
+
+    Text {
+        x: 16; y: 138
+        text: playerPage.fmtTime(playerPage.shownPos)
+        color: Theme.cSub
+        font.pixelSize: 7
+        font.family: Theme.fontFamily
+    }
+    Text {
+        x: 262; y: 138; width: 42
+        horizontalAlignment: Text.AlignRight
+        text: playerPage.fmtTime(playerPage.durationMs)
+        color: Theme.cSub
+        font.pixelSize: 7
+        font.family: Theme.fontFamily
+    }
+
+    // 控制行：循环 / 上一首 / 播放 / 下一首 / 队列
+    AppIcon {
+        x: 22; y: 152; size: 16
+        name: "repeat"
+        color: playerPage.repeatAll ? Theme.cRedSoft : Theme.cSub
+    }
+    MouseArea {
+        x: 15; y: 145; width: 30; height: 30
+        onClicked: playerPage.repeatToggled()
+    }
+
+    AppIcon { x: 76; y: 149; size: 20; name: "skip-back"; color: Theme.cText }
+    MouseArea {
+        x: 68; y: 144; width: 36; height: 34
+        onClicked: playerPage.prevClicked()
+    }
+
+    Rectangle {
+        x: 131; y: 139; width: 58; height: 40; radius: 20
+        color: "#22E0453C"
+    }
+    Rectangle {
+        x: 135; y: 144; width: 50; height: 30; radius: 15
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#F25D53" }
+            GradientStop { position: 1.0; color: "#C2332C" }
+        }
+        border.width: 1; border.color: "#66FF9A92"
+        scale: playMouse.pressed ? 0.93 : 1.0
+        Behavior on scale { NumberAnimation { duration: 80 } }
+        AppIcon {
             anchors.centerIn: parent
-
-            Item {
-                id: queueHeader
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: 30
-                Rectangle {
-                    width: 3
-                    height: 12
-                    radius: 2
-                    color: Theme.primary
-                    x: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                Text {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "播放队列（" + playerPage.playlist.length + " 首）"
-                    color: Theme.textPrimary
-                    font.pixelSize: Theme.fontSmall
-                    font.bold: true
-                    font.family: Theme.fontFamily
-                }
-                Rectangle {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 22
-                    height: 22
-                    radius: 11
-                    color: closeQueueMouse.pressed ? Theme.bgCardHover : Theme.bgCard
-                    Text {
-                        anchors.centerIn: parent
-                        text: "×"
-                        color: Theme.textSecondary
-                        font.pixelSize: Theme.fontBody
-                        font.family: Theme.fontFamily
-                    }
-                    MouseArea {
-                        id: closeQueueMouse
-                        anchors.fill: parent
-                        anchors.margins: -3
-                        onClicked: playerPage.queueVisible = false
-                    }
-                }
-            }
-
-            ListView {
-                anchors.top: queueHeader.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                anchors.bottomMargin: 8
-                clip: true
-                model: playerPage.playlist
-                spacing: 4
-                currentIndex: playerPage.currentIndex
-                delegate: Rectangle {
-                    width: parent.width
-                    height: 34
-                    radius: 9
-                    color: index === playerPage.currentIndex ? Theme.redSoft
-                           : (queueItemMouse.pressed ? Theme.bgCardHover : Theme.bgCard)
-                    border.color: index === playerPage.currentIndex ? Theme.primary : Theme.border
-                    border.width: 1
-
-                    Row {
-                        anchors.fill: parent
-                        anchors.leftMargin: 9
-                        anchors.rightMargin: 9
-                        spacing: 6
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 18
-                            text: index === playerPage.currentIndex ? "▶" : (index + 1)
-                            color: index === playerPage.currentIndex ? Theme.primaryLight : Theme.textTertiary
-                            font.pixelSize: Theme.fontTiny
-                            font.family: Theme.fontFamily
-                        }
-                        Column {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width - 24 - 16
-                            spacing: 0
-                            Text {
-                                width: parent.width
-                                text: modelData.name || "未知歌曲"
-                                color: index === playerPage.currentIndex ? "white" : Theme.textPrimary
-                                font.pixelSize: Theme.fontTiny
-                                font.bold: index === playerPage.currentIndex
-                                font.family: Theme.fontFamily
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
-                            }
-                            Text {
-                                width: parent.width
-                                text: (modelData.artist || "未知歌手") + (playerPage.songHasLocal(modelData) ? "" : " · 未下载")
-                                color: Theme.textTertiary
-                                font.pixelSize: Theme.fontTiny
-                                font.family: Theme.fontFamily
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
-                            }
-                        }
-                    }
-                    MouseArea {
-                        id: queueItemMouse
-                        anchors.fill: parent
-                        onClicked: {
-                            playerPage.queueVisible = false
-                            playerPage.queueIndexClicked(index)
-                        }
-                    }
-                }
-            }
+            anchors.horizontalCenterOffset: playerPage.playing ? 0 : 1
+            size: 13
+            name: playerPage.playing ? "pause" : "play"
+            color: "#FFFFFF"
+            filled: true
         }
+    }
+    MouseArea {
+        id: playMouse
+        x: 128; y: 138; width: 64; height: 42
+        onClicked: playerPage.playPauseClicked()
+    }
+
+    AppIcon { x: 224; y: 149; size: 20; name: "skip-forward"; color: Theme.cText }
+    MouseArea {
+        x: 216; y: 144; width: 36; height: 34
+        onClicked: playerPage.nextClicked()
+    }
+
+    AppIcon { x: 282; y: 152; size: 16; name: "list"; color: Theme.cSub }
+    MouseArea {
+        x: 272; y: 144; width: 42; height: 34
+        onClicked: playerPage.queueClicked()
     }
 }

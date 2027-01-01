@@ -438,6 +438,30 @@ Rectangle {
         } else if (id === "fm") {
             playlistPage.playlistName = "私人 FM"
             loadFMTracks(0, [])
+        } else if (id.indexOf("artist_") === 0) {
+            playlistPage.playlistName = "歌手"
+            ApiClient.artistSongs(id.substring(7), function(d) {
+                playlistPage.loading = false
+                if (d && d.code === 200) {
+                    var artist = d.artist || {}
+                    playlistPage.playlistName = (artist.name || "歌手") + " · 热门歌曲"
+                    playlistPage.coverImgUrl = artist.img1v1Url || artist.picUrl || ""
+                    playlistPage.playCount = 0
+                    parseSongs(d.hotSongs || [])
+                }
+            }, function(e) { playlistPage.loading = false })
+        } else if (id.indexOf("album_") === 0) {
+            playlistPage.playlistName = "专辑"
+            ApiClient.albumSongs(id.substring(6), function(d) {
+                playlistPage.loading = false
+                if (d && d.code === 200) {
+                    var album = d.album || {}
+                    playlistPage.playlistName = album.name || "专辑"
+                    playlistPage.coverImgUrl = album.picUrl || ""
+                    playlistPage.playCount = 0
+                    parseSongs(d.songs || [])
+                }
+            }, function(e) { playlistPage.loading = false })
         } else if (id.indexOf("top_") === 0) {
             ApiClient.topListDetail(id.substring(4), function(d) {
                 playlistPage.loading = false

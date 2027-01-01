@@ -1,10 +1,10 @@
 import QtQuick 2.12
 
-// 统一的顶部栏：返回按钮 + 标题（带可选副标题）+ 右侧文字按钮
+// 统一顶栏（v3 暗色玻璃风）：返回胶囊 + 居中标题（可选副标题）+ 右侧文字胶囊
 Item {
     id: bar
     width: parent ? parent.width : Theme.screenWidth
-    height: Theme.titleBarHeight
+    height: 24
 
     property string title: ""
     property string subtitle: ""
@@ -12,62 +12,41 @@ Item {
     property bool actionVisible: actionText !== ""
     property bool actionAccent: false
     property bool showBack: true
-    property color titleColor: Theme.textPrimary
+    property color titleColor: Theme.cBright
 
     signal backClicked()
     signal actionClicked()
 
     Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 1
-        color: Theme.border
-        opacity: 0.7
-    }
-
-    Rectangle {
         id: backBtn
         visible: bar.showBack
-        width: 26
-        height: 26
-        radius: 13
-        anchors.left: parent.left
-        anchors.leftMargin: 6
-        anchors.verticalCenter: parent.verticalCenter
-        color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.35) : Theme.withAlpha(Theme.bgCard, 0.85)
-
-        Text {
-            anchors.centerIn: parent
-            text: "‹"
-            color: Theme.textPrimary
-            font.pixelSize: Theme.fontLarge
-            font.bold: true
-            font.family: Theme.fontFamily
-            y: -1
-        }
+        x: 5; y: 2; width: 24; height: 20; radius: 10
+        color: backMouse.pressed ? Theme.cSurface2 : Theme.cSurface
+        border.width: 1; border.color: Theme.cBorder
+        AppIcon { anchors.centerIn: parent; size: 12; name: "chevron-left"; color: Theme.cText }
         MouseArea {
             id: backMouse
             anchors.fill: parent
-            anchors.margins: -3
+            anchors.margins: -2
             onClicked: bar.backClicked()
         }
     }
 
     Column {
         anchors.left: bar.showBack ? backBtn.right : parent.left
-        anchors.leftMargin: bar.showBack ? 7 : 12
-        anchors.right: action.left
+        anchors.leftMargin: 6
+        anchors.right: action.visible ? action.left : parent.right
         anchors.rightMargin: 6
         anchors.verticalCenter: parent.verticalCenter
         spacing: 0
 
         Text {
             width: parent.width
+            horizontalAlignment: Text.AlignHCenter
             text: bar.title
             color: bar.titleColor
-            font.pixelSize: Theme.fontBody
-            font.bold: true
+            font.pixelSize: bar.subtitle !== "" ? 10 : 11
+            font.weight: Font.Medium
             font.family: Theme.fontFamily
             elide: Text.ElideRight
             maximumLineCount: 1
@@ -75,9 +54,10 @@ Item {
         Text {
             visible: bar.subtitle !== ""
             width: parent.width
+            horizontalAlignment: Text.AlignHCenter
             text: bar.subtitle
-            color: Theme.textTertiary
-            font.pixelSize: Theme.fontTiny
+            color: Theme.cOff
+            font.pixelSize: 7
             font.family: Theme.fontFamily
             elide: Text.ElideRight
             maximumLineCount: 1
@@ -87,30 +67,28 @@ Item {
     Rectangle {
         id: action
         visible: bar.actionVisible
-        width: actionLabel.width + 18
-        height: 22
-        radius: 11
-        anchors.right: parent.right
-        anchors.rightMargin: 8
-        anchors.verticalCenter: parent.verticalCenter
-        color: bar.actionAccent ? Theme.primary
-                                : (actionMouse.pressed ? Theme.bgCardHover : Theme.bgCard)
-        border.color: bar.actionAccent ? Theme.primary : Theme.borderLight
+        x: parent.width - width - 5
+        y: 2
+        width: actionLabel.implicitWidth + 20
+        height: 20
+        radius: 10
+        color: bar.actionAccent ? Theme.cRed : (actionMouse.pressed ? Theme.cSurface2 : Theme.cSurface)
         border.width: 1
+        border.color: bar.actionAccent ? Theme.cRed : Theme.cBorder
 
         Text {
             id: actionLabel
             anchors.centerIn: parent
             text: bar.actionText
-            color: bar.actionAccent ? "white" : Theme.textSecondary
-            font.pixelSize: Theme.fontTiny
+            color: bar.actionAccent ? "#FFFFFF" : Theme.cSub
+            font.pixelSize: 9
+            font.weight: bar.actionAccent ? Font.Medium : Font.Normal
             font.family: Theme.fontFamily
-            font.bold: bar.actionAccent
         }
         MouseArea {
             id: actionMouse
             anchors.fill: parent
-            anchors.margins: -3
+            anchors.margins: -2
             onClicked: bar.actionClicked()
         }
     }

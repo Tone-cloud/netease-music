@@ -49,17 +49,36 @@ Rectangle {
     property string transferLabel: ""
     property string transferFileName: ""
     property bool localDownloading: false
+    property int downloadTick: 0
 
-    // ── 播放状态（由本文件统一维护，PlayerPage 只负责展示）──
+    // ── 喜欢 / 评论 / 循环 / 队列 ──
+    property var likedMap: ({})
+    property int currentCommentCount: 0
+    property int commentCountToken: 0
+    property bool repeatAll: false
+    property bool queueVisible: false
+
+    // ── 评论页参数 ──
+    property string commentsSongId: ""
+    property string commentsSongName: ""
+    property int commentsTotal: 0
+
+    // ── 播放状态（由本文件统一维护，页面只负责展示）──
     property string playState: "idle"        // idle | loading | playing | paused | error
     property string playStatus: "选择一首歌开始播放"
     property real playPosition: 0
     property real playDuration: 0
     property var lyricLines: []
     property int lyricIndex: -1
+    property string prevLyricText: ""
     property string currentLyricText: ""
     property string nextLyricText: ""
     property int lyricToken: 0
+    readonly property real playProgress: playDuration > 0
+                                            ? Math.max(0, Math.min(1, playPosition / playDuration)) : 0
+
+    onCurrentSongChanged: root.loadCommentCountForCurrent()
+    onUserInfoChanged: root.refreshLikedIds()
 
     // ── 页面栈函数 ──
     function stackContains(page) {
@@ -81,6 +100,10 @@ Rectangle {
         if (page === "playlist") {
             state.playlistId = playlistId
             state.playlistIdx = playlistIdx
+        } else if (page === "comments") {
+            state.commentsSongId = commentsSongId
+            state.commentsSongName = commentsSongName
+            state.commentsTotal = commentsTotal
         }
         return state
     }
@@ -90,11 +113,16 @@ Rectangle {
         if (page === "playlist") {
             if (state.playlistId !== undefined) playlistId = state.playlistId
             if (state.playlistIdx !== undefined) playlistIdx = state.playlistIdx
+        } else if (page === "comments") {
+            if (state.commentsSongId !== undefined) commentsSongId = state.commentsSongId
+            if (state.commentsSongName !== undefined) commentsSongName = state.commentsSongName
+            if (state.commentsTotal !== undefined) commentsTotal = state.commentsTotal
         }
     }
 
     function captureProps(page) {
         if (page === "playlist") return { id: playlistId, idx: playlistIdx }
+        if (page === "comments") return { songId: commentsSongId, songName: commentsSongName, total: commentsTotal }
         return {}
     }
 
@@ -103,6 +131,10 @@ Rectangle {
         if (page === "playlist") {
             playlistId = props.id || ""
             playlistIdx = props.idx || 0
+        } else if (page === "comments") {
+            commentsSongId = props.songId || ""
+            commentsSongName = props.songName || ""
+            commentsTotal = props.total || 0
         }
     }
 
@@ -184,7 +216,7 @@ Rectangle {
             onFinished: root._animating = false
         }
 
-        // ── 首页 ──
+        // ── 首页（推荐 / 发现）──
         Loader {
             id: homeLoader
             active: true
@@ -194,16 +226,23 @@ Rectangle {
                 Pages.HomePage {
                     isLoggedIn: root.isLoggedIn
                     userName: root.userInfo ? root.userInfo.nickname : ""
-                    onBackButtonClicked: root.backButtonClicked()
-                    onOpenPlaylist: function(id) { root.navigateTo("playlist", { id: id }) }
+                    currentSong: root.currentSong
+                    playState: root.playState
+                    playPosition: root.playPosition
+                    playDuration: root.playDuration
+                    playlistLength: root.playlist.length
+                    onExitClicked: root.backButtonClicked()
                     onOpenSearch: root.navigateTo("search")
-                    onOpenSearchWithKeyword: function(kw) { root.searchKeyword = kw; root.navigateTo("search") }
-                    onOpenLogin: root.navigateTo("user")
                     onOpenUser: root.navigateTo("user")
-                    onOpenToplist: function(idx) { root.navigateTo("toplist") }
-                    onOpenLocal: root.navigateTo("local")
+                    onOpenPlaylist: function(id) { root.navigateTo("playlist", { id: id }) }
+                    onOpenToplist: root.navigateTo("toplist")
+                    onOpenDaily: root.navigateTo("playlist", { id: "daily" })
                     onOpenPersonalFM: root.openPersonalFM()
-                    onPlaySong: function(song) { root.playSong(song) }
+                    onOpenPlayer: root.navigateTo("player")
+                    onPrevClicked: root.playPrev(false)
+                    onNextClicked: root.playNext(false)
+                    onPlayPauseClicked: root.togglePlayPause()
+                    onQueueClicked: root.queueVisible = true
                 }
             }
         }
@@ -216,8 +255,24 @@ Rectangle {
             anchors.fill: parent
             sourceComponent: Component {
                 Pages.SearchPage {
+                    isLoggedIn: root.isLoggedIn
+                    userId: root.userInfo ? root.userInfo.userId : ""
+                    currentSong: root.currentSong
+                    playState: root.playState
+                    progress: root.playProgress
+                    playlistLength: root.playlist.length
                     onBackClicked: root.goBack()
                     onPlaySong: function(song, contextSongs) { root.playSong(song, contextSongs) }
+                    onOpenPlaylist: function(id) { root.navigateTo("playlist", { id: id }) }
+                    onOpenComments: function(songId, songName) {
+                        root.navigateTo("comments", { songId: songId, songName: songName, total: 0 })
+                    }
+                    onOpenPlayer: root.navigateTo("player")
+                    onPrevClicked: root.playPrev(false)
+                    onNextClicked: root.playNext(false)
+                    onPlayPauseClicked: root.togglePlayPause()
+                    onQueueClicked: root.queueVisible = true
+                    onToastMessage: function(msg) { root.showToast(msg) }
                 }
             }
         }
@@ -248,7 +303,7 @@ Rectangle {
             sourceComponent: Component {
                 Pages.ToplistPage {
                     onBackClicked: root.goBack()
-                    onOpenPlaylist: function(id, index) { root.navigateTo("playlist", { id: "top_" + id, idx: id }) }
+                    onOpenPlaylist: function(id, index) { root.navigateTo("playlist", { id: "top_" + id, idx: index }) }
                     onLoaded: function(item) { }
                 }
             }
@@ -262,7 +317,6 @@ Rectangle {
             anchors.fill: parent
             sourceComponent: Component {
                 Pages.PlayerPage {
-                    player: root.globalPlayer
                     currentSong: root.currentSong
                     playlist: root.playlist
                     currentIndex: root.currentIndex
@@ -270,17 +324,54 @@ Rectangle {
                     statusMessage: root.playStatus
                     positionMs: root.playPosition
                     durationMs: root.playDuration
+                    prevLyric: root.prevLyricText
                     currentLyric: root.currentLyricText
                     nextLyric: root.nextLyricText
                     hasLyrics: root.lyricLines.length > 0
+                    liked: root.isSongLiked(root.currentSong)
+                    commentCount: root.currentCommentCount
+                    repeatAll: root.repeatAll
+                    isLoggedIn: root.isLoggedIn
+                    downloadTick: root.downloadTick
                     pathResolver: root.localPathForSong
                     onBackClicked: root.goBack()
                     onPrevClicked: root.playPrev(false)
                     onNextClicked: root.playNext(false)
                     onPlayPauseClicked: root.togglePlayPause()
-                    onReplayClicked: root.playCurrent()
+                    onCommentClicked: root.openCommentsForCurrent()
+                    onLikeClicked: root.toggleLikeCurrent()
+                    onRepeatToggled: {
+                        root.repeatAll = !root.repeatAll
+                        root.showToast(root.repeatAll ? "列表循环" : "顺序播放")
+                    }
                     onDownloadRequested: function(song, withLyrics) { root.downloadSong(song, withLyrics) }
-                    onQueueIndexClicked: function(index) { root.playIndex(index) }
+                    onQueueClicked: root.queueVisible = true
+                    onSeekRequested: function(ms) { root.seekTo(ms) }
+                }
+            }
+        }
+
+        // ── 评论页 ──
+        Loader {
+            id: commentsLoader
+            active: currentPage === "comments" || root.stackContains("comments")
+            visible: currentPage === "comments"
+            anchors.fill: parent
+            sourceComponent: Component {
+                Pages.CommentsPage {
+                    songId: root.commentsSongId
+                    songName: root.commentsSongName
+                    isLoggedIn: root.isLoggedIn
+                    userNickname: root.userInfo ? (root.userInfo.nickname || "云村听友") : "云村听友"
+                    userAvatar: root.userInfo ? (root.userInfo.avatarUrl || "") : ""
+                    total: root.commentsTotal
+                    onBackClicked: root.goBack()
+                    onCommentCountChanged: function(total) {
+                        root.commentsTotal = total
+                        if (root.currentSong && String(root.currentSong.id) === root.commentsSongId)
+                            root.currentCommentCount = total
+                    }
+                    onToastMessage: function(msg) { root.showToast(msg) }
                 }
             }
         }
@@ -304,6 +395,7 @@ Rectangle {
                         ApiClient.logout(function() {
                             root.isLoggedIn = false
                             root.userInfo = null
+                            root.likedMap = ({})
                             root.showToast("已退出登录")
                         })
                     }
@@ -354,6 +446,20 @@ Rectangle {
         }
     }
 
+    // ── 全局播放队列弹层 ──
+    QueuePanel {
+        id: queuePanel
+        visible: root.queueVisible
+        playlist: root.playlist
+        currentIndex: root.currentIndex
+        onCloseClicked: root.queueVisible = false
+        onIndexClicked: function(index) {
+            root.queueVisible = false
+            root.playIndex(index)
+        }
+        onDownloadClicked: function(song) { root.downloadSong(song, true) }
+    }
+
     // ── 启动后端 ──
     function startBackend() {
         ApiClient.ping(function(ok) {
@@ -393,6 +499,7 @@ Rectangle {
                 root.downloadedIds = ids
                 root.downloadedPaths = paths
                 root.downloadedPathsByName = pathsByName
+                root.downloadTick += 1
             }
         }, function(e) { console.log("[download] 加载已下载列表失败:", e) })
     }
@@ -410,6 +517,7 @@ Rectangle {
             } else {
                 isLoggedIn = false
                 userInfo = null
+                root.likedMap = ({})
             }
         }, function(e) {
             loginCheckInProgress = false
@@ -442,6 +550,107 @@ Rectangle {
 
     function openPersonalFM() {
         root.navigateTo("playlist", { id: "fm" })
+    }
+
+    // ══════════════════════════════════════════════
+    // 喜欢 / 评论数
+    // ══════════════════════════════════════════════
+    function isSongLiked(song) {
+        if (!song || song.isLocal === true) return false
+        if (String(song.id).indexOf("local:") === 0) return false
+        return root.likedMap[String(song.id)] === true
+    }
+
+    function refreshLikedIds() {
+        if (!root.isLoggedIn || !root.userInfo || !root.userInfo.userId) {
+            root.likedMap = ({})
+            return
+        }
+        ApiClient.likeList(root.userInfo.userId, function(d) {
+            if (d && d.code === 200 && d.ids) {
+                var map = {}
+                for (var i = 0; i < d.ids.length; ++i) map[String(d.ids[i])] = true
+                root.likedMap = map
+            }
+        }, function(e) { console.log("[like] 加载喜欢列表失败:", e) })
+    }
+
+    function toggleLikeCurrent() {
+        if (!root.currentSong) {
+            root.showToast("还没有选择歌曲")
+            return
+        }
+        if (root.currentSong.isLocal === true || String(root.currentSong.id).indexOf("local:") === 0) {
+            root.showToast("本地歌曲暂不支持喜欢")
+            return
+        }
+        if (!root.isLoggedIn) {
+            root.showToast("请先登录后再喜欢歌曲")
+            return
+        }
+        var song = root.currentSong
+        var key = String(song.id)
+        var next = !(root.likedMap[key] === true)
+        var map = {}
+        for (var k in root.likedMap) map[k] = root.likedMap[k]
+        if (next) map[key] = true
+        else delete map[key]
+        root.likedMap = map
+        ApiClient.like(song.id, next, function(d) {
+            if (d && d.code === 200) {
+                root.showToast(next ? "已喜欢：" + (song.name || "") : "已取消喜欢")
+            } else {
+                root.refreshLikedIds()
+                root.showToast("操作失败，请稍后重试")
+            }
+        }, function(e) {
+            root.refreshLikedIds()
+            root.showToast("操作失败：" + e)
+        })
+    }
+
+    function loadCommentCountForCurrent() {
+        if (!root.currentSong || root.currentSong.isLocal === true
+                || String(root.currentSong.id).indexOf("local:") === 0) {
+            root.currentCommentCount = 0
+            return
+        }
+        var sid = String(root.currentSong.id)
+        var token = ++root.commentCountToken
+        ApiClient.comments(sid, 0, 1, 0, function(d) {
+            if (token !== root.commentCountToken) return
+            if (d && d.code === 200) root.currentCommentCount = d.total || 0
+        }, function(e) {})
+    }
+
+    function openCommentsForCurrent() {
+        if (!root.currentSong) {
+            root.showToast("还没有选择歌曲")
+            return
+        }
+        if (root.currentSong.isLocal === true || String(root.currentSong.id).indexOf("local:") === 0) {
+            root.showToast("本地歌曲暂无评论")
+            return
+        }
+        root.navigateTo("comments", {
+            songId: String(root.currentSong.id),
+            songName: root.currentSong.name || "",
+            total: root.currentCommentCount
+        })
+    }
+
+    function seekTo(ms) {
+        if (!root.currentSong) return
+        var ok = false
+        if (player && typeof player.seekTo === "function") {
+            ok = player.seekTo(Math.round(ms))
+        }
+        if (ok) {
+            root.playPosition = ms
+            root.updateLyricAt(ms)
+        } else {
+            root.showToast("当前系统播放器暂不支持拖动进度")
+        }
     }
 
     // ══════════════════════════════════════════════
@@ -565,6 +774,7 @@ Rectangle {
     function playNext(auto) {
         if (playlist.length === 0) return
         var idx = findPlayable(currentIndex, 1, !auto)
+        if (idx < 0 && auto && root.repeatAll) idx = findPlayable(-1, 1, false)
         if (idx < 0) {
             if (auto) {
                 root.playState = "idle"
@@ -688,6 +898,7 @@ Rectangle {
         var token = root.lyricToken
         root.lyricLines = []
         root.lyricIndex = -1
+        root.prevLyricText = ""
         root.currentLyricText = ""
         root.nextLyricText = ""
         if (!song) return
@@ -753,9 +964,11 @@ Rectangle {
         }
         root.lyricIndex = idx
         if (idx < 0) {
+            root.prevLyricText = ""
             root.currentLyricText = root.lyricLines[0].text
             root.nextLyricText = root.lyricLines.length > 1 ? root.lyricLines[1].text : ""
         } else {
+            root.prevLyricText = idx > 0 ? root.lyricLines[idx - 1].text : ""
             root.currentLyricText = root.lyricLines[idx].text
             root.nextLyricText = (idx + 1 < root.lyricLines.length) ? root.lyricLines[idx + 1].text : ""
         }
@@ -764,6 +977,10 @@ Rectangle {
     // ── 下载 ──
     function downloadSong(song, includeLyrics) {
         if (!song) return
+        if (song.isLocal === true) {
+            root.showToast("本地歌曲无需下载")
+            return
+        }
         transferBusy = true
         transferProgress = 0
         transferLabel = "下载"
@@ -806,6 +1023,7 @@ Rectangle {
                 currentSong.localPath = song.localPath
                 currentSong.localLrcPath = song.localLrcPath
             }
+            root.downloadTick += 1
             var msg
             if (!ok) msg = "下载失败: " + ((d && (d.msg || d.message)) || "")
             else if (song && song.hasLrc) msg = "下载完成：歌曲 + 歌词"
@@ -859,20 +1077,20 @@ Rectangle {
         onTriggered: root.pollTransferStatus()
     }
 
-    // ── 底部下载进度条（悬浮在底部导航上方，不遮挡点击）──
+    // ── 底部下载进度条（悬浮在底部播放栏上方，不遮挡点击）──
     Rectangle {
         id: transferProgressBar
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: Theme.tabBarHeight + 6
+        anchors.bottomMargin: 32
         height: root.transferBusy ? 22 : 0
         visible: root.transferBusy
         color: Theme.withAlpha(Theme.bgSecondary, 0.96)
         border.color: Theme.redLine
         border.width: 1
         clip: true
-        z: 20
+        z: 70
 
         Rectangle {
             anchors.left: parent.left
@@ -910,7 +1128,7 @@ Rectangle {
         id: toast
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: 48
+        anchors.bottomMargin: 44
         width: Math.min(parent.width - 24, toastText.implicitWidth + 24)
         height: 26
         radius: 13
@@ -918,6 +1136,7 @@ Rectangle {
         border.color: Theme.withAlpha(Theme.primary, 0.55)
         border.width: 1
         visible: false
+        z: 120
 
         Text {
             id: toastText
@@ -943,6 +1162,7 @@ Rectangle {
 
     ErrorOverlay {
         anchors.fill: parent
+        z: 130
         errorMessage: root.globalError
         onRetryClicked: {
             var cb = root._errorRetryCallback
