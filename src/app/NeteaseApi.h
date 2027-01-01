@@ -34,6 +34,8 @@ public:
     // 分类搜索：type 1=单曲 10=专辑 100=歌手 1000=歌单
     Q_INVOKABLE void searchType(const QString &keywords, int type, int limit, int offset,
                                 const QJSValue &onSuccess, const QJSValue &onError);
+    // 热搜词（动态数据源，取代前端硬编码）
+    Q_INVOKABLE void searchHot(const QJSValue &onSuccess, const QJSValue &onError);
     // 歌曲详情（评论数、封面等），ids 逗号分隔
     Q_INVOKABLE void songDetail(const QString &ids, const QJSValue &onSuccess,
                                 const QJSValue &onError);

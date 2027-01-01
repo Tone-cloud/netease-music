@@ -1,9 +1,9 @@
 {
     "id": "com.netease.music",
     "name": "网易云音乐",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "author": "Tone-cloud",
-    "description": "适配 320×170 词典笔的网易云音乐客户端：支持扫码/短信登录、每日推荐、场景电台、排行榜、私人 FM、分类搜索（单曲/歌单/歌手/专辑）、歌曲评论与点赞、歌词同步与离线下载，开箱即用。",
+    "description": "适配 320×170 词典笔的网易云音乐客户端：支持扫码/短信登录、每日推荐、场景电台、排行榜、私人 FM、分类搜索（单曲/歌单/歌手/专辑）、动态热搜、只读评论、歌词同步、B 站风格下载进度、目录浏览本地音乐与离线缓存，开箱即用。",
     "icon": "file:///userdisk/PenMods/plugins/com.netease.music/icon.png",
     "main_qml": "qml/main.qml",
     "main_so": "libnetease_player.so"

@@ -153,6 +153,7 @@ Rectangle {
                     font.pixelSize: Theme.fontSmall
                     font.bold: true
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
             }
             Rectangle {
@@ -177,12 +178,14 @@ Rectangle {
                 font.pixelSize: Theme.fontLarge
                 font.bold: true
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
             Text {
                 text: "登录后同步歌单与每日推荐"
                 color: "#D9FFFFFF"
                 font.pixelSize: Theme.fontTiny
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
 
             Rectangle {
@@ -201,6 +204,7 @@ Rectangle {
                     font.pixelSize: Theme.fontBody
                     font.bold: true
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
                 MouseArea {
                     id: loginMouse
@@ -215,6 +219,7 @@ Rectangle {
                 color: "#B8FFFFFF"
                 font.pixelSize: Theme.fontTiny
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
         }
 
@@ -226,6 +231,7 @@ Rectangle {
             color: "#80FFFFFF"
             font.pixelSize: Theme.fontTiny
             font.family: Theme.fontFamily
+            renderType: Theme.textRender
         }
     }
 
@@ -320,6 +326,7 @@ Rectangle {
                             font.pixelSize: Theme.fontMedium
                             font.bold: true
                             font.family: Theme.fontFamily
+                            renderType: Theme.textRender
                             visible: !avatarImage.status || avatarImage.status === Image.Error
                         }
                     }
@@ -343,6 +350,7 @@ Rectangle {
                                 font.pixelSize: Theme.fontBody
                                 font.bold: true
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
                                 anchors.verticalCenter: parent.verticalCenter
@@ -365,6 +373,7 @@ Rectangle {
                                     color: Theme.primaryLight
                                     font.pixelSize: Theme.fontTiny
                                     font.family: Theme.fontFamily
+                                    renderType: Theme.textRender
                                     font.bold: true
                                 }
                             }
@@ -386,6 +395,7 @@ Rectangle {
                                     color: Theme.gold
                                     font.pixelSize: Theme.fontTiny
                                     font.family: Theme.fontFamily
+                                    renderType: Theme.textRender
                                     font.bold: true
                                 }
                             }
@@ -398,6 +408,7 @@ Rectangle {
                             color: Theme.textSecondary
                             font.pixelSize: Theme.fontTiny
                             font.family: Theme.fontFamily
+                            renderType: Theme.textRender
                             elide: Text.ElideRight
                             width: parent.width
                             maximumLineCount: 1
@@ -412,18 +423,21 @@ Rectangle {
                                 color: Theme.textTertiary
                                 font.pixelSize: Theme.fontTiny
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                             }
                             Text {
                                 text: "粉丝 " + userPage.followedsCount
                                 color: Theme.textTertiary
                                 font.pixelSize: Theme.fontTiny
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                             }
                             Text {
                                 text: "听歌 " + userPage.listenCount + " 首"
                                 color: Theme.textTertiary
                                 font.pixelSize: Theme.fontTiny
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                             }
                         }
                     }
@@ -459,6 +473,7 @@ Rectangle {
                                 font.pixelSize: Theme.fontSmall
                                 font.bold: true
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                             }
                         }
                         Text {
@@ -467,6 +482,7 @@ Rectangle {
                             color: Theme.textPrimary
                             font.pixelSize: Theme.fontTiny
                             font.family: Theme.fontFamily
+                            renderType: Theme.textRender
                         }
                     }
                     MouseArea {
@@ -502,6 +518,7 @@ Rectangle {
                                 font.pixelSize: Theme.fontTiny
                                 font.bold: true
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                             }
                         }
                         Text {
@@ -510,6 +527,7 @@ Rectangle {
                             color: userPage.offlineMode ? Theme.warning : Theme.textPrimary
                             font.pixelSize: Theme.fontTiny
                             font.family: Theme.fontFamily
+                            renderType: Theme.textRender
                         }
                     }
                     MouseArea {
@@ -544,6 +562,7 @@ Rectangle {
                                 font.pixelSize: Theme.fontSmall
                                 font.bold: true
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                             }
                         }
                         Text {
@@ -552,6 +571,7 @@ Rectangle {
                             color: Theme.error
                             font.pixelSize: Theme.fontTiny
                             font.family: Theme.fontFamily
+                            renderType: Theme.textRender
                         }
                     }
                     MouseArea {
@@ -583,6 +603,7 @@ Rectangle {
                     font.pixelSize: Theme.fontSmall
                     font.bold: true
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
                 Text {
                     anchors.right: parent.right
@@ -592,6 +613,7 @@ Rectangle {
                     color: Theme.textTertiary
                     font.pixelSize: Theme.fontTiny
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
             }
 
@@ -637,6 +659,7 @@ Rectangle {
                                 color: Theme.textSecondary
                                 font.pixelSize: Theme.fontSmall
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
                             }
@@ -646,6 +669,7 @@ Rectangle {
                                 color: Theme.textTertiary
                                 font.pixelSize: Theme.fontMedium
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                             }
                         }
                         MouseArea {
@@ -672,6 +696,7 @@ Rectangle {
                             color: Theme.textTertiary
                             font.pixelSize: Theme.fontTiny
                             font.family: Theme.fontFamily
+                            renderType: Theme.textRender
                         }
                     }
                 }

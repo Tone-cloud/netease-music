@@ -275,6 +275,7 @@ Rectangle {
                 font.pixelSize: Theme.fontLarge
                 font.bold: true
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 y: -1
             }
             MouseArea {
@@ -294,6 +295,7 @@ Rectangle {
             font.pixelSize: Theme.fontBody
             font.bold: true
             font.family: Theme.fontFamily
+            renderType: Theme.textRender
         }
 
         // 登录方式切换
@@ -325,6 +327,7 @@ Rectangle {
                         font.pixelSize: Theme.fontTiny
                         font.bold: loginPage.mode === "qr"
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -345,6 +348,7 @@ Rectangle {
                         font.pixelSize: Theme.fontTiny
                         font.bold: loginPage.mode === "sms"
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -402,6 +406,7 @@ Rectangle {
                     font.pixelSize: Theme.fontLarge
                     font.bold: true
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
                 Text {
                     width: parent.width
@@ -412,6 +417,7 @@ Rectangle {
                     color: "#777777"
                     font.pixelSize: Theme.fontTiny
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
             }
         }
@@ -436,6 +442,7 @@ Rectangle {
                 font.pixelSize: Theme.fontMedium
                 font.bold: true
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
             Text {
                 width: parent.width
@@ -443,6 +450,7 @@ Rectangle {
                 color: "#D9FFFFFF"
                 font.pixelSize: Theme.fontTiny
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 lineHeight: 1.25
                 wrapMode: Text.Wrap
             }
@@ -477,6 +485,7 @@ Rectangle {
                         color: loginPage.qrError !== "" ? "#FFE3E3" : "white"
                         font.pixelSize: Theme.fontTiny
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                         elide: Text.ElideRight
                         maximumLineCount: 1
                     }
@@ -499,6 +508,7 @@ Rectangle {
                     font.pixelSize: Theme.fontTiny
                     font.bold: true
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
                 MouseArea {
                     id: refreshMouse
@@ -548,6 +558,7 @@ Rectangle {
                     font.pixelSize: Theme.fontTiny
                     font.bold: true
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
                 Text {
                     anchors.left: parent.left
@@ -559,6 +570,7 @@ Rectangle {
                     color: loginPage.smsPhone !== "" ? "#1A1A1F" : "#9AA0AC"
                     font.pixelSize: Theme.fontSmall
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                     elide: Text.ElideRight
                 }
                 MouseArea {
@@ -590,6 +602,7 @@ Rectangle {
                         font.pixelSize: Theme.fontTiny
                         font.bold: true
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                     }
                     Text {
                         anchors.left: parent.left
@@ -601,6 +614,7 @@ Rectangle {
                         color: loginPage.smsCaptcha !== "" ? "#1A1A1F" : "#9AA0AC"
                         font.pixelSize: Theme.fontSmall
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                         elide: Text.ElideRight
                     }
                     MouseArea {
@@ -627,6 +641,7 @@ Rectangle {
                         font.pixelSize: Theme.fontTiny
                         font.bold: true
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                     }
                     MouseArea {
                         id: sendMouse
@@ -659,6 +674,7 @@ Rectangle {
                     font.pixelSize: Theme.fontBody
                     font.bold: true
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
                 MouseArea {
                     id: submitMouse
@@ -678,6 +694,7 @@ Rectangle {
                        : (loginPage.smsStatus === "登录成功" ? "#2E9E5B" : "#8A8F9A")
                 font.pixelSize: Theme.fontTiny
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }

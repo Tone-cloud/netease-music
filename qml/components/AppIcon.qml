@@ -4,16 +4,18 @@ import QtQuick 2.12
 Image {
     id: icon
     property string name: ""
-    property string color: Theme.cSub
+    property var color: Theme.cSub
     property real size: 12
     property bool filled: false
 
-    width: size
-    height: size
-    source: name !== "" ? Theme.icoSource(name, String(color), size, filled) : ""
-    sourceSize.width: Math.round(size * 2)
-    sourceSize.height: Math.round(size * 2)
-    smooth: true
+    readonly property int px: Math.max(1, Math.round(size))
+    width: px
+    height: px
+    source: name !== "" ? Theme.icoSource(name, String(color), px, filled) : ""
+    // 与显示尺寸 1:1 栅格化，避免缩放发虚
+    sourceSize.width: px
+    sourceSize.height: px
+    smooth: false
     fillMode: Image.PreserveAspectFit
     asynchronous: false
 }

@@ -48,6 +48,7 @@ Rectangle {
                 font.pixelSize: 10
                 font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
             Text {
                 x: 66; y: 0; height: 28
@@ -56,6 +57,7 @@ Rectangle {
                 color: Theme.cOff
                 font.pixelSize: 8
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
             Rectangle {
                 anchors.right: parent.right
@@ -71,6 +73,7 @@ Rectangle {
                     color: Theme.cSub
                     font.pixelSize: 14
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
                 MouseArea {
                     id: closeMouse
@@ -128,6 +131,7 @@ Rectangle {
                     color: index === panel.currentIndex ? Theme.cRedSoft : Theme.cBright
                     font.pixelSize: 9
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
                 }
@@ -139,6 +143,7 @@ Rectangle {
                     color: Theme.cOff
                     font.pixelSize: 7
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
                 Text {
                     anchors.right: parent.right
@@ -149,6 +154,7 @@ Rectangle {
                     color: Theme.cRedSoft
                     font.pixelSize: 12
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                     MouseArea {
                         anchors.centerIn: parent
                         width: 26; height: 28
@@ -177,6 +183,7 @@ Rectangle {
                 color: Theme.cSub
                 font.pixelSize: 10
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -184,6 +191,7 @@ Rectangle {
                 color: Theme.cOff
                 font.pixelSize: 8
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
         }
     }

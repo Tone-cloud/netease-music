@@ -59,6 +59,7 @@ Rectangle {
                 color: Theme.textTertiary
                 font.pixelSize: Theme.fontLarge
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
         }
         Text {
@@ -67,6 +68,7 @@ Rectangle {
             color: Theme.textTertiary
             font.pixelSize: Theme.fontSmall
             font.family: Theme.fontFamily
+            renderType: Theme.textRender
         }
     }
 
@@ -121,6 +123,7 @@ Rectangle {
                         font.pixelSize: Theme.fontSmall
                         font.bold: true
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                     }
                 }
 
@@ -135,6 +138,7 @@ Rectangle {
                         font.pixelSize: Theme.fontSmall
                         font.bold: true
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                         elide: Text.ElideRight
                         width: parent.width
                         maximumLineCount: 1
@@ -144,6 +148,7 @@ Rectangle {
                         color: Theme.textTertiary
                         font.pixelSize: Theme.fontTiny
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                         elide: Text.ElideRight
                         width: parent.width
                         maximumLineCount: 1
@@ -156,6 +161,7 @@ Rectangle {
                     color: Theme.textTertiary
                     font.pixelSize: Theme.fontMedium
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
             }
 

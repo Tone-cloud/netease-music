@@ -47,6 +47,7 @@ Rectangle {
                     font.pixelSize: Theme.fontMedium
                     font.bold: true
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
             }
 
@@ -54,6 +55,7 @@ Rectangle {
                 text: errorMessage
                 color: Theme.textPrimary
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 font.pixelSize: Theme.fontSmall
                 wrapMode: Text.Wrap
                 width: parent.width
@@ -76,6 +78,7 @@ Rectangle {
                         text: retryText
                         color: "white"
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                         font.pixelSize: Theme.fontSmall
                         font.bold: true
                         anchors.centerIn: parent
@@ -99,6 +102,7 @@ Rectangle {
                         text: "关闭"
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                         font.pixelSize: Theme.fontSmall
                         anchors.centerIn: parent
                     }

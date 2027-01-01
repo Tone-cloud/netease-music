@@ -2,18 +2,21 @@ import QtQuick 2.12
 import "../components"
 import "../components/Format.js" as Fmt
 
+// 歌单详情：合并后的单行头部（返回 + 封面 + 标题 + 播放/下载）+ B 站风格下载进度 + 歌曲列表
 Rectangle {
     id: playlistPage
     objectName: "playlist"
-    width: Theme.screenWidth
-    height: Theme.screenHeight
-    color: Theme.bgPrimary
+    width: 320
+    height: 170
+    color: Theme.cBg
     clip: true
 
     signal backClicked()
     signal playSong(var song, var contextSongs)
     signal playAll(var songs)
     signal loaded(var item)
+    signal toastMessage(string msg)
+    signal batchFinished()
 
     property string playlistId: ""
     property string playlistName: "歌单"
@@ -22,379 +25,373 @@ Rectangle {
     property var songs: []
     property bool loading: false
 
+    // 当前播放 / 已下载（由 main.qml 注入）
+    property string currentSongId: ""
+    property bool playing: false
+    property var downloadedIds: []
+    property int downloadTick: 0
+
     // 批量下载状态
     property bool batchDownloading: false
+    property bool batchJustDone: false
     property int batchTotal: 0
     property int batchDone: 0
     property int batchFailed: 0
     property string batchCurrentName: ""
     property real batchCurrentProgress: 0
 
+    readonly property real batchOverall: {
+        if (batchTotal <= 0) return 0
+        if (!batchDownloading) return 1
+        return Math.max(0, Math.min(1, (batchDone + batchCurrentProgress) / batchTotal))
+    }
+    readonly property string batchTitle: {
+        if (batchDownloading)
+            return "正在下载 " + Math.min(batchDone + 1, batchTotal) + "/" + batchTotal
+        if (batchFailed >= batchTotal && batchTotal > 0)
+            return "下载失败"
+        return "下载完成 · " + batchDone + " 首" + (batchFailed > 0 ? "，失败 " + batchFailed : "")
+    }
+    readonly property string batchDetail: {
+        if (batchDownloading) return batchCurrentName !== "" ? batchCurrentName : "准备中…"
+        return batchFailed >= batchTotal && batchTotal > 0 ? "请检查网络后重试" : ("歌单「" + playlistName + "」")
+    }
+    readonly property string batchState: {
+        if (batchDownloading) return "running"
+        return (batchFailed >= batchTotal && batchTotal > 0) ? "error" : "done"
+    }
+
     Component.onCompleted: playlistPage.loaded(playlistPage)
 
-    TopBar {
-        id: topBar
-        title: playlistPage.playlistName
-        subtitle: playlistPage.loading ? "加载中..." : ("歌单 · " + playlistPage.songs.length + " 首")
-        onBackClicked: playlistPage.backClicked()
+    function formatCount(n) { return Fmt.count(n) }
+
+    function isCurrentSong(song) {
+        var tick = playlistPage.downloadTick // 仅用于让依赖项保持响应
+        return tick >= 0 && playlistPage.currentSongId !== "" && song
+                && String(song.id) === playlistPage.currentSongId
     }
 
-    // ── 歌单信息卡片 ──
-    Rectangle {
-        id: infoCard
-        x: 8
-        y: 32
-        width: parent.width - 16
-        height: 52
-        radius: 12
-        color: Theme.bgCard
-        border.color: Theme.border
-        border.width: 1
-        clip: true
-
-        // 左侧红色柔光装饰
-        Rectangle {
-            width: 70
-            height: 70
-            radius: 35
-            x: -24
-            y: -10
-            color: Theme.withAlpha(Theme.primary, 0.16)
+    function isDownloaded(song) {
+        var tick = playlistPage.downloadTick // 已下载列表变化时触发刷新
+        if (tick < 0 || !song) return false
+        if (song.downloaded === true) return true
+        var ids = playlistPage.downloadedIds || []
+        for (var i = 0; i < ids.length; ++i) {
+            if (String(ids[i]) === String(song.id)) return true
         }
-
-        Row {
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            spacing: 8
-
-            // 封面
-            Rectangle {
-                width: 40
-                height: 40
-                radius: 9
-                clip: true
-                color: Theme.bgTertiary
-                anchors.verticalCenter: parent.verticalCenter
-
-                Image {
-                    id: coverImage
-                    anchors.fill: parent
-                    source: playlistPage.coverImgUrl
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: true
-                    sourceSize.width: 80
-                    sourceSize.height: 80
-                }
-                Text {
-                    anchors.centerIn: parent
-                    text: "♪"
-                    color: "#CCFFFFFF"
-                    font.pixelSize: Theme.fontBody
-                    font.family: Theme.fontFamily
-                    visible: playlistPage.coverImgUrl.length === 0 || coverImage.status === Image.Error
-                }
-            }
-
-            // 信息
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 40 - 8 - 102
-                spacing: 1
-
-                Text {
-                    text: playlistPage.playlistName
-                    color: Theme.textPrimary
-                    font.pixelSize: Theme.fontSmall
-                    font.bold: true
-                    font.family: Theme.fontFamily
-                    elide: Text.ElideRight
-                    width: parent.width
-                    maximumLineCount: 1
-                }
-                Text {
-                    text: (playlistPage.playCount > 0 ? formatCount(playlistPage.playCount) + " 播放 · " : "")
-                          + playlistPage.songs.length + " 首"
-                    color: Theme.textTertiary
-                    font.pixelSize: Theme.fontTiny
-                    font.family: Theme.fontFamily
-                    elide: Text.ElideRight
-                    width: parent.width
-                }
-            }
-
-            // 操作按钮
-            Row {
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
-
-                Rectangle {
-                    width: 60
-                    height: 28
-                    radius: 14
-                    color: playAllMouse.pressed ? Theme.primaryDark : Theme.primary
-                    scale: playAllMouse.pressed ? 0.94 : 1.0
-                    Behavior on scale { NumberAnimation { duration: 80 } }
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "▶ 播放"
-                        color: "white"
-                        font.pixelSize: Theme.fontTiny
-                        font.family: Theme.fontFamily
-                        font.bold: true
-                    }
-                    MouseArea {
-                        id: playAllMouse
-                        anchors.fill: parent
-                        anchors.margins: -2
-                        enabled: playlistPage.songs.length > 0
-                        onClicked: playlistPage.playAll(playlistPage.songs)
-                    }
-                }
-
-                Rectangle {
-                    width: 28
-                    height: 28
-                    radius: 14
-                    color: downloadMouse.pressed ? Theme.withAlpha(Theme.primary, 0.35) : Theme.bgCardHover
-                    border.color: Theme.primary
-                    border.width: 1
-                    visible: !playlistPage.batchDownloading
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "↓"
-                        color: Theme.primaryLight
-                        font.pixelSize: Theme.fontBody
-                        font.bold: true
-                        font.family: Theme.fontFamily
-                    }
-                    MouseArea {
-                        id: downloadMouse
-                        anchors.fill: parent
-                        anchors.margins: -2
-                        onClicked: {
-                            console.log("[playlist] 开始批量下载")
-                            playlistPage.startBatchDownload()
-                        }
-                    }
-                }
-
-                Rectangle {
-                    width: 46
-                    height: 28
-                    radius: 14
-                    color: Theme.redSoft
-                    border.color: Theme.redLine
-                    border.width: 1
-                    visible: playlistPage.batchDownloading
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: playlistPage.batchDone + "/" + playlistPage.batchTotal
-                        color: Theme.primaryLight
-                        font.pixelSize: Theme.fontTiny
-                        font.family: Theme.fontFamily
-                        font.bold: true
-                    }
-                }
-            }
-        }
+        return false
     }
 
-    // ── 批量下载进度条 ──
+    // 背景
+    Image {
+        anchors.fill: parent
+        source: Theme.bgSource(0)
+        sourceSize.width: 320; sourceSize.height: 170
+        smooth: false
+    }
+
+    // ══════════════════════════════════════════════
+    // 合并头部：返回 + 封面 + 歌单信息 + 播放 / 下载
+    // ══════════════════════════════════════════════
     Rectangle {
-        id: batchProgressBar
-        visible: playlistPage.batchDownloading
-        x: 8
-        y: infoCard.y + infoCard.height + 4
-        width: parent.width - 16
-        height: 22
-        radius: 8
-        color: Theme.bgSecondary
-        border.color: Theme.redLine
-        border.width: 1
-        clip: true
-        z: 10
+        id: header
+        x: 0; y: 0; width: parent.width; height: 50
+        color: "#141824"
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#1A1E2C" }
+            GradientStop { position: 1.0; color: "#111521" }
+        }
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width; height: 1
+            color: Theme.cLine
+        }
 
         Rectangle {
-            height: parent.height
-            color: Theme.withAlpha(Theme.primary, 0.35)
-            width: playlistPage.batchTotal > 0
-                   ? ((playlistPage.batchDone + playlistPage.batchCurrentProgress) / playlistPage.batchTotal) * parent.width
-                   : 0
+            id: backBtn
+            x: 8; y: 11; width: 28; height: 28; radius: 14
+            color: backMouse.pressed ? Theme.cSurface2 : "#1D2332"
+            border.width: 1; border.color: Theme.cBorder
+            AppIcon { anchors.centerIn: parent; size: 14; name: "chevron-left"; color: Theme.cText }
+            MouseArea {
+                id: backMouse
+                anchors.fill: parent
+                anchors.margins: -2
+                onClicked: playlistPage.backClicked()
+            }
+        }
+
+        CoverArt {
+            x: 42; y: 7; width: 36; height: 36; radius: 9
+            source: playlistPage.coverImgUrl
+            fallbackA: "#C2483F"; fallbackB: "#4A1917"
+        }
+
+        Text {
+            x: 84; y: 6; width: 138
+            text: playlistPage.playlistName
+            color: Theme.cBright
+            font.pixelSize: Theme.fsBody
+            font.weight: Font.DemiBold
+            font.family: Theme.fontFamily
+            renderType: Theme.textRender
+            elide: Text.ElideRight
+            maximumLineCount: 1
         }
         Text {
-            anchors.centerIn: parent
-            width: parent.width - 12
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            text: "正在下载 " + playlistPage.batchDone + "/" + playlistPage.batchTotal
-                  + "  " + Math.round(playlistPage.batchCurrentProgress * 100) + "%"
-                  + (playlistPage.batchCurrentName ? "  " + playlistPage.batchCurrentName : "")
-            color: Theme.textPrimary
-            font.pixelSize: Theme.fontTiny
+            x: 84; y: 23; width: 138
+            text: playlistPage.loading
+                  ? "加载中…"
+                  : ((playlistPage.playCount > 0 ? playlistPage.formatCount(playlistPage.playCount) + " 播放 · " : "")
+                     + playlistPage.songs.length + " 首")
+            color: Theme.cSub
+            font.pixelSize: Theme.fsCap
             font.family: Theme.fontFamily
+            renderType: Theme.textRender
+            elide: Text.ElideRight
+            maximumLineCount: 1
+        }
+
+        // 播放全部
+        Rectangle {
+            id: playAllBtn
+            x: 226; y: 11; width: 52; height: 28; radius: 14
+            opacity: playlistPage.songs.length > 0 ? 1.0 : 0.45
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "#F25F55" }
+                GradientStop { position: 1.0; color: "#D13A32" }
+            }
+            border.width: 1; border.color: "#66FFA69F"
+            scale: playAllMouse.pressed ? 0.94 : 1.0
+            Behavior on scale { NumberAnimation { duration: 80 } }
+            Row {
+                anchors.centerIn: parent
+                spacing: 3
+                AppIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 10; name: "play"; color: "#FFFFFF"; filled: true
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "播放"
+                    color: "#FFFFFF"
+                    font.pixelSize: Theme.fsSub
+                    font.weight: Font.Medium
+                    font.family: Theme.fontFamily
+                    renderType: Theme.textRender
+                }
+            }
+            MouseArea {
+                id: playAllMouse
+                anchors.fill: parent
+                anchors.margins: -2
+                enabled: playlistPage.songs.length > 0
+                onClicked: playlistPage.playAll(playlistPage.songs)
+            }
+        }
+
+        // 下载歌单
+        Rectangle {
+            id: downloadBtn
+            visible: !playlistPage.batchDownloading
+            x: 282; y: 11; width: 28; height: 28; radius: 14
+            color: downloadMouse.pressed ? Theme.cSurface3 : Theme.cSurface2
+            border.width: 1; border.color: Theme.cBorderHi
+            scale: downloadMouse.pressed ? 0.93 : 1.0
+            Behavior on scale { NumberAnimation { duration: 80 } }
+            AppIcon {
+                anchors.centerIn: parent
+                size: 14; name: "download"
+                color: playlistPage.songs.length > 0 ? Theme.cRedSoft : Theme.cOff
+            }
+            MouseArea {
+                id: downloadMouse
+                anchors.fill: parent
+                anchors.margins: -2
+                enabled: playlistPage.songs.length > 0
+                onClicked: playlistPage.startBatchDownload()
+            }
         }
     }
 
-    // ── 空/加载状态 ──
+    // ══════════════════════════════════════════════
+    // 批量下载进度（B 站风格：状态 + 文件名 + 百分比 + 流光进度条）
+    // ══════════════════════════════════════════════
+    DownloadBar {
+        id: downloadBar
+        visible: playlistPage.batchDownloading || playlistPage.batchJustDone
+        x: 8; y: 54
+        width: parent.width - 16
+        height: 50
+        title: playlistPage.batchTitle
+        detail: playlistPage.batchDetail
+        progress: playlistPage.batchOverall
+        phase: playlistPage.batchState
+    }
+
+    // ── 空 / 加载状态 ──
     Column {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: 22
+        anchors.verticalCenterOffset: 20
         spacing: 8
         visible: playlistPage.songs.length === 0
 
         Rectangle {
-            width: 40
-            height: 40
-            radius: 20
-            color: Theme.bgCard
+            width: 42; height: 42; radius: 21
+            color: Theme.cSurface
+            border.width: 1; border.color: Theme.cBorder
             anchors.horizontalCenter: parent.horizontalCenter
             Text {
                 anchors.centerIn: parent
                 text: playlistPage.loading ? "…" : "♪"
-                color: Theme.textTertiary
-                font.pixelSize: Theme.fontLarge
+                color: Theme.cOff
+                font.pixelSize: 18
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: playlistPage.loading ? "正在加载歌单..." : "这个歌单还没有歌曲"
-            color: Theme.textTertiary
-            font.pixelSize: Theme.fontSmall
+            text: playlistPage.loading ? "正在加载歌单…" : "这个歌单还没有歌曲"
+            color: Theme.cSub
+            font.pixelSize: Theme.fsBody
             font.family: Theme.fontFamily
+            renderType: Theme.textRender
         }
     }
 
-    // ── 歌曲列表 ──
+    // ══════════════════════════════════════════════
+    // 歌曲列表
+    // ══════════════════════════════════════════════
     ListView {
         id: songList
-        anchors.top: infoCard.bottom
-        anchors.topMargin: playlistPage.batchDownloading ? 30 : 6
+        anchors.top: downloadBar.visible ? downloadBar.bottom : header.bottom
+        anchors.topMargin: 6
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
-        cacheBuffer: 300
+        cacheBuffer: 320
         visible: playlistPage.songs.length > 0
         model: playlistPage.songs
-        spacing: 4
+        spacing: 3
+        boundsBehavior: Flickable.StopAtBounds
 
-        header: Item { width: 1; height: 2 }
-        footer: Item { width: 1; height: 8 }
+        header: Item { width: 1; height: 0 }
+        footer: Item { width: 1; height: 6 }
 
         delegate: Rectangle {
             id: songItem
             x: 8
             width: songList.width - 16
-            height: 40
+            height: 42
             radius: 10
-            color: songMouse.pressed ? Theme.bgCardHover : Theme.bgCard
-            border.color: Theme.border
+            color: songItem.playingHere ? Theme.cRedTint
+                   : (songMouse.pressed ? Theme.cSurface2 : "#151925")
             border.width: 1
+            border.color: songItem.playingHere ? Theme.cRedLine : Theme.cBorder
+
+            readonly property bool playingHere: playlistPage.isCurrentSong(modelData) && playlistPage.playing
+            readonly property bool current: playlistPage.isCurrentSong(modelData)
+            readonly property bool downloaded: playlistPage.isDownloaded(modelData)
 
             Behavior on color { ColorAnimation { duration: 80 } }
 
-            Row {
-                anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                spacing: 8
+            // 封面 / 序号
+            Item {
+                x: 7; y: 6
+                width: 30; height: 30
 
-                // 序号 / 封面
                 Rectangle {
-                    width: 28
-                    height: 28
-                    radius: 7
-                    clip: true
-                    color: Theme.bgTertiary
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    Image {
-                        anchors.fill: parent
-                        source: modelData.cover || ""
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        cache: true
-                        sourceSize.width: 56
-                        sourceSize.height: 56
-                        visible: !!modelData.cover
-                    }
+                    anchors.fill: parent
+                    radius: 8
+                    color: Theme.cSurface2
+                    visible: !modelData.cover
                     Text {
                         anchors.centerIn: parent
-                        visible: !modelData.cover
+                        visible: !songItem.playingHere
                         text: index + 1
-                        color: index < 3 ? Theme.primaryLight : Theme.textTertiary
-                        font.pixelSize: Theme.fontSmall
+                        color: index < 3 ? Theme.cRedSoft : Theme.cOff
+                        font.pixelSize: Theme.fsSub
+                        font.weight: index < 3 ? Font.Bold : Font.Normal
                         font.family: Theme.fontFamily
-                        font.bold: index < 3
+                        renderType: Theme.textRender
                     }
-
-                    // 已下载标记
-                    Rectangle {
-                        visible: modelData.downloaded === true
-                        width: 9
-                        height: 9
-                        radius: 5
-                        color: Theme.success
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: -1
-                        anchors.bottomMargin: -1
-                        border.color: Theme.bgCard
-                        border.width: 1
-                    }
-                }
-
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 28 - 8 - 26 - 8
-                    spacing: 1
-
-                    Text {
-                        text: modelData.name || ""
-                        color: Theme.textPrimary
-                        font.pixelSize: Theme.fontSmall
-                        font.family: Theme.fontFamily
-                        elide: Text.ElideRight
-                        width: parent.width
-                        maximumLineCount: 1
-                    }
-                    Text {
-                        text: (modelData.artist || "未知歌手") + (modelData.album ? " · " + modelData.album : "")
-                        color: Theme.textTertiary
-                        font.pixelSize: Theme.fontTiny
-                        font.family: Theme.fontFamily
-                        elide: Text.ElideRight
-                        width: parent.width
-                        maximumLineCount: 1
-                    }
-                }
-
-                Rectangle {
-                    width: 26
-                    height: 26
-                    radius: 13
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: playBtnMouse.pressed ? Theme.primaryDark : Theme.withAlpha(Theme.primary, 0.9)
-
-                    Text {
+                    Row {
+                        visible: songItem.playingHere
                         anchors.centerIn: parent
-                        text: "▶"
-                        color: "white"
-                        font.pixelSize: Theme.fontTiny
-                        font.family: Theme.fontFamily
+                        spacing: 2
+                        Rectangle { width: 2; height: 7; radius: 1; color: Theme.cRed }
+                        Rectangle { width: 2; height: 12; radius: 1; color: Theme.cRed }
+                        Rectangle { width: 2; height: 9; radius: 1; color: Theme.cRed }
                     }
-                    MouseArea {
-                        id: playBtnMouse
-                        anchors.fill: parent
-                        anchors.margins: -3
-                        onClicked: playlistPage.playSong(modelData, playlistPage.songs)
-                    }
+                }
+                CoverArt {
+                    anchors.fill: parent
+                    radius: 8
+                    visible: !!modelData.cover
+                    source: modelData.cover || ""
+                    fallbackA: "#3B7BB8"; fallbackB: "#1B2A44"
+                }
+                // 已下载标记
+                Rectangle {
+                    visible: songItem.downloaded
+                    width: 9; height: 9; radius: 4.5
+                    color: Theme.cGreen
+                    border.width: 1; border.color: Theme.cBg
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.rightMargin: -2
+                    anchors.bottomMargin: -2
+                }
+            }
+
+            Column {
+                x: 45; y: 5
+                width: parent.width - 45 - 36
+                spacing: 1
+
+                Text {
+                    width: parent.width
+                    text: modelData.name || ""
+                    color: songItem.current ? Theme.cRedSoft : Theme.cBright
+                    font.pixelSize: Theme.fsBody
+                    font.weight: Font.Medium
+                    font.family: Theme.fontFamily
+                    renderType: Theme.textRender
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                }
+                Text {
+                    width: parent.width
+                    text: (modelData.artist || "未知歌手") + (modelData.album ? " · " + modelData.album : "")
+                    color: Theme.cSub
+                    font.pixelSize: Theme.fsCap
+                    font.family: Theme.fontFamily
+                    renderType: Theme.textRender
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                }
+            }
+
+            // 播放按钮
+            Rectangle {
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                width: 26; height: 26; radius: 13
+                color: playBtnMouse.pressed ? Theme.primaryDark : Theme.cRed
+                AppIcon {
+                    anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: 1
+                    size: 10; name: "play"; color: "#FFFFFF"; filled: true
+                }
+                MouseArea {
+                    id: playBtnMouse
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    onClicked: playlistPage.playSong(modelData, playlistPage.songs)
                 }
             }
 
@@ -407,7 +404,11 @@ Rectangle {
         }
     }
 
-    function formatCount(n) { return Fmt.count(n) }
+    Timer {
+        id: doneHideTimer
+        interval: 1600
+        onTriggered: playlistPage.batchJustDone = false
+    }
 
     function load(id) {
         if (!id) return
@@ -417,6 +418,9 @@ Rectangle {
         playlistPage.songs = []
         playlistPage.coverImgUrl = ""
         playlistPage.playCount = 0
+        doneHideTimer.stop()
+        playlistPage.batchDownloading = false
+        playlistPage.batchJustDone = false
 
         if (id === "daily") {
             playlistPage.playlistName = "每日推荐"
@@ -518,6 +522,8 @@ Rectangle {
             var s = playlistPage.songs[i]
             taskList.push({ id: s.id, name: s.name, artist: s.artist, folder: playlistPage.playlistName })
         }
+        doneHideTimer.stop()
+        playlistPage.batchJustDone = false
         playlistPage.batchTotal = taskList.length
         playlistPage.batchDone = 0
         playlistPage.batchFailed = 0
@@ -530,22 +536,41 @@ Rectangle {
                 batchStatusTimer.start()
             } else {
                 playlistPage.batchDownloading = false
+                playlistPage.toastMessage("批量下载启动失败，请稍后重试")
             }
         }, function(e) {
             playlistPage.batchDownloading = false
+            playlistPage.toastMessage("批量下载启动失败：" + e)
         })
+    }
+
+    function finishBatch() {
+        batchStatusTimer.stop()
+        batchStatusTimer.running = false
+        if (!playlistPage.batchDownloading) return
+        playlistPage.batchDownloading = false
+        playlistPage.batchJustDone = true
+        doneHideTimer.restart()
+        if (playlistPage.batchFailed >= playlistPage.batchTotal && playlistPage.batchTotal > 0) {
+            playlistPage.toastMessage("批量下载失败，请检查网络")
+        } else if (playlistPage.batchFailed > 0) {
+            playlistPage.toastMessage("下载完成：" + playlistPage.batchDone + " 首成功，" + playlistPage.batchFailed + " 首失败")
+        } else {
+            playlistPage.toastMessage("下载完成：共 " + playlistPage.batchDone + " 首")
+        }
+        playlistPage.batchFinished()
     }
 
     function checkBatchStatus() {
         ApiClient.batchStatus(function(d) {
             if (d && d.code === 200 && d.status) {
                 var s = d.status
-                playlistPage.batchDone = s.done || 0
+                playlistPage.batchDone = (s.done || 0) + (s.skipped || 0)
                 playlistPage.batchFailed = s.failed || 0
                 playlistPage.batchCurrentName = s.currentName || ""
                 if (s.finished || s.cancelled || !s.running) {
-                    playlistPage.batchDownloading = false
-                    batchStatusTimer.stop()
+                    playlistPage.batchCurrentProgress = 0
+                    finishBatch()
                 }
             }
         }, function(e) {})

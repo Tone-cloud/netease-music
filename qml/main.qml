@@ -219,13 +219,8 @@ Rectangle {
             anchors.fill: parent
             sourceComponent: Component {
                 Pages.HomePage {
-                    isLoggedIn: root.isLoggedIn
-                    userName: root.userInfo ? root.userInfo.nickname : ""
                     currentSong: root.currentSong
                     playState: root.playState
-                    playPosition: root.playPosition
-                    playDuration: root.playDuration
-                    playlistLength: root.playlist.length
                     onExitClicked: root.backButtonClicked()
                     onOpenSearch: root.navigateTo("search")
                     onOpenUser: root.navigateTo("user")
@@ -234,10 +229,6 @@ Rectangle {
                     onOpenDaily: root.navigateTo("playlist", { id: "daily" })
                     onOpenPersonalFM: root.openPersonalFM()
                     onOpenPlayer: root.navigateTo("player")
-                    onPrevClicked: root.playPrev(false)
-                    onNextClicked: root.playNext(false)
-                    onPlayPauseClicked: root.togglePlayPause()
-                    onQueueClicked: root.queueVisible = true
                 }
             }
         }
@@ -253,20 +244,12 @@ Rectangle {
                     isLoggedIn: root.isLoggedIn
                     userId: root.userInfo ? root.userInfo.userId : ""
                     currentSong: root.currentSong
-                    playState: root.playState
-                    progress: root.playProgress
-                    playlistLength: root.playlist.length
                     onBackClicked: root.goBack()
                     onPlaySong: function(song, contextSongs) { root.playSong(song, contextSongs) }
                     onOpenPlaylist: function(id) { root.navigateTo("playlist", { id: id }) }
                     onOpenComments: function(songId, songName) {
                         root.navigateTo("comments", { songId: songId, songName: songName, total: 0 })
                     }
-                    onOpenPlayer: root.navigateTo("player")
-                    onPrevClicked: root.playPrev(false)
-                    onNextClicked: root.playNext(false)
-                    onPlayPauseClicked: root.togglePlayPause()
-                    onQueueClicked: root.queueVisible = true
                     onToastMessage: function(msg) { root.showToast(msg) }
                 }
             }
@@ -281,9 +264,15 @@ Rectangle {
             sourceComponent: Component {
                 Pages.PlaylistPage {
                     playlistId: root.playlistId
+                    currentSongId: root.currentSong ? String(root.currentSong.id) : ""
+                    playing: root.playState === "playing"
+                    downloadedIds: root.downloadedIds
+                    downloadTick: root.downloadTick
                     onBackClicked: root.goBack()
                     onPlaySong: function(song, contextSongs) { root.playSong(song, contextSongs) }
                     onPlayAll: function(songs) { root.playAll(songs) }
+                    onToastMessage: function(msg) { root.showToast(msg) }
+                    onBatchFinished: root.loadDownloadedIds()
                     onLoaded: function(item) { if (root.playlistId) item.load(root.playlistId) }
                 }
             }
@@ -328,6 +317,9 @@ Rectangle {
                     repeatAll: root.repeatAll
                     isLoggedIn: root.isLoggedIn
                     downloadTick: root.downloadTick
+                    downloadBusy: root.localDownloading && root.currentSong
+                                  && root.transferFileName === (root.currentSong.name || "")
+                    downloadProgress: root.transferProgress
                     pathResolver: root.localPathForSong
                     onBackClicked: root.goBack()
                     onPrevClicked: root.playPrev(false)
@@ -357,8 +349,6 @@ Rectangle {
                     songId: root.commentsSongId
                     songName: root.commentsSongName
                     isLoggedIn: root.isLoggedIn
-                    userNickname: root.userInfo ? (root.userInfo.nickname || "云村听友") : "云村听友"
-                    userAvatar: root.userInfo ? (root.userInfo.avatarUrl || "") : ""
                     total: root.commentsTotal
                     onBackClicked: root.goBack()
                     onCommentCountChanged: function(total) {
@@ -407,6 +397,7 @@ Rectangle {
             sourceComponent: Component {
                 Pages.LocalMusicPage {
                     player: root.globalPlayer
+                    offlineMode: root.offlineMode
                     onBackClicked: root.goBack()
                     onPlayLocal: function(file, contextSongs) { root.playLocal(file, contextSongs) }
                     onLoaded: function(item) { }
@@ -1077,50 +1068,20 @@ Rectangle {
         onTriggered: root.pollTransferStatus()
     }
 
-    // ── 底部下载进度条（悬浮在底部播放栏上方，不遮挡点击）──
-    Rectangle {
+    // ── 单曲下载进度卡片（B 站风格，悬浮在页面底部）──
+    DownloadBar {
         id: transferProgressBar
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 32
-        height: root.transferBusy ? 22 : 0
         visible: root.transferBusy
-        color: Theme.withAlpha(Theme.bgSecondary, 0.96)
-        border.color: Theme.redLine
-        border.width: 1
-        clip: true
+        x: 8
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 6
+        width: parent.width - 16
+        height: 50
         z: 70
-
-        Rectangle {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            width: parent.width * root.transferProgress
-            color: Theme.withAlpha(Theme.primary, 0.45)
-        }
-
-        Text {
-            anchors.left: parent.left
-            anchors.leftMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.transferLabel + (root.transferFileName ? (" · " + root.transferFileName) : "")
-            color: Theme.textPrimary
-            font.pixelSize: Theme.fontTiny
-            font.family: Theme.fontFamily
-            elide: Text.ElideRight
-            width: parent.width - 68
-        }
-
-        Text {
-            anchors.right: parent.right
-            anchors.rightMargin: 10
-            anchors.verticalCenter: parent.verticalCenter
-            text: Math.round(root.transferProgress * 100) + "%"
-            color: Theme.textPrimary
-            font.pixelSize: Theme.fontTiny
-            font.family: Theme.fontFamily
-        }
+        title: root.transferLabel !== "" ? root.transferLabel : "下载中"
+        detail: root.transferFileName !== "" ? root.transferFileName : "正在准备下载…"
+        progress: root.transferProgress
+        phase: root.transferLabel === "下载失败" ? "error" : "running"
     }
 
     // ── Toast ──

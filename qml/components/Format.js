@@ -75,3 +75,10 @@ function parseSongs(tracks, limit) {
     }
     return out
 }
+
+// 字幕/评论等 HTML 富文本转义
+function escapeHtml(s) {
+    return String(s === undefined || s === null ? "" : s)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+}

@@ -186,6 +186,12 @@ void NeteaseApi::searchType(const QString &keywords, int type, int limit, int of
     postJson(QStringLiteral("/weapi/search/get"), body, onSuccess, onError);
 }
 
+void NeteaseApi::searchHot(const QJSValue &onSuccess, const QJSValue &onError) {
+    QJsonObject body;
+    body.insert(QStringLiteral("type"), 1111);
+    postJson(QStringLiteral("/weapi/search/hot"), body, onSuccess, onError);
+}
+
 void NeteaseApi::songDetail(const QString &ids, const QJSValue &onSuccess,
                             const QJSValue &onError) {
     QJsonArray arr;

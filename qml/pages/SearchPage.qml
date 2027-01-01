@@ -1,8 +1,9 @@
 import QtQuick 2.12
 import "../components"
 import "../components/Format.js" as Fmt
+import "../components/HotSearch.js" as HotSearch
 
-// 搜索页：返回 / 输入胶囊 / 搜索；单曲·歌单·歌手·专辑分段结果；红心与评论数；底部 Mini 播放栏
+// 搜索页：返回 / 输入胶囊 / 搜索按钮；单曲·歌单·歌手·专辑分段结果；热门搜索动态获取。
 Rectangle {
     id: searchPage
     objectName: "search"
@@ -15,19 +16,11 @@ Rectangle {
     signal playSong(var song, var contextSongs)
     signal openPlaylist(string id)
     signal openComments(string songId, string songName)
-    signal openPlayer()
-    signal prevClicked()
-    signal nextClicked()
-    signal playPauseClicked()
-    signal queueClicked()
     signal toastMessage(string msg)
 
     property bool isLoggedIn: false
     property var userId: ""
     property var currentSong: null
-    property string playState: "idle"
-    property real progress: 0.0
-    property int playlistLength: 0
 
     property string keyword: ""
     property int activeTab: 0               // 0单曲 1歌单 2歌手 3专辑
@@ -40,19 +33,41 @@ Rectangle {
     property var searchHistory: []
     property var likedMap: ({})
     property var countMap: ({})
+    property var hotKeywords: []
+    property bool hotLoading: false
     property int searchToken: 0
     property string searchError: ""
 
-    readonly property var hotKeywords: ["周杰伦", "晴天", "薛之谦", "林俊杰", "陈奕迅", "告五人", "孤勇者", "起风了"]
     readonly property var tabLabels: ["单曲", "歌单", "歌手", "专辑"]
     readonly property var tabTypes: [1, 1000, 100, 10]
 
     Component.onCompleted: {
+        loadHot()
         loadHistory()
         loadLiked()
     }
     onUserIdChanged: loadLiked()
     onIsLoggedInChanged: loadLiked()
+
+    // 热门搜索：优先取网易云实时热词，失败或为空时回退 HotSearch.js 数据源
+    function loadHot() {
+        if (searchPage.hotLoading) return
+        searchPage.hotLoading = true
+        ApiClient.searchHot(function(d) {
+            searchPage.hotLoading = false
+            var out = []
+            var hots = d && d.result && d.result.hots ? d.result.hots : []
+            for (var i = 0; i < hots.length && out.length < 10; ++i) {
+                var w = hots[i] ? (hots[i].searchWord || hots[i].first || "") : ""
+                w = String(w).trim()
+                if (w.length > 0) out.push(w)
+            }
+            searchPage.hotKeywords = out.length > 0 ? out : HotSearch.keywords()
+        }, function(e) {
+            searchPage.hotLoading = false
+            searchPage.hotKeywords = HotSearch.keywords()
+        })
+    }
 
     function loadHistory() {
         ApiClient.getSearchHistory(function(d) {
@@ -250,16 +265,16 @@ Rectangle {
         anchors.fill: parent
         source: Theme.bgSource(0)
         sourceSize.width: 320; sourceSize.height: 170
-        smooth: true
+        smooth: false
     }
 
     // ── 顶栏 ──
     Rectangle {
         id: backBtn
-        x: 5; y: 2; width: 24; height: 20; radius: 10
+        x: 8; y: 3; width: 28; height: 26; radius: 13
         color: backMouse.pressed ? Theme.cSurface2 : Theme.cSurface
         border.width: 1; border.color: Theme.cBorder
-        AppIcon { anchors.centerIn: parent; size: 12; name: "chevron-left"; color: Theme.cText }
+        AppIcon { anchors.centerIn: parent; size: 14; name: "chevron-left"; color: Theme.cText }
         MouseArea {
             id: backMouse
             anchors.fill: parent
@@ -270,22 +285,23 @@ Rectangle {
 
     Rectangle {
         id: inputPill
-        x: 34; y: 2; width: 236; height: 20; radius: 10
+        x: 40; y: 3; width: 216; height: 26; radius: 13
         color: inputMouse.pressed ? Theme.cSurface2 : Theme.cSurface
         border.width: 1; border.color: inputMouse.pressed ? Theme.cBorderHi : Theme.cBorder
 
         Row {
-            x: 8
+            x: 10
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
-            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 10; name: "search"; color: Theme.cSub }
+            spacing: 6
+            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 13; name: "search"; color: Theme.cSub }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 200
-                text: searchPage.keyword.length > 0 ? searchPage.keyword : "搜索歌曲、歌手"
+                width: 186
+                text: searchPage.keyword.length > 0 ? searchPage.keyword : "搜索歌曲、歌手、歌单"
                 color: searchPage.keyword.length > 0 ? Theme.cText : Theme.cOff
-                font.pixelSize: 10
+                font.pixelSize: Theme.fsBody
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
@@ -299,11 +315,11 @@ Rectangle {
 
     Rectangle {
         id: searchBtn
-        x: 276; y: 2; width: 39; height: 20; radius: 10
+        x: 260; y: 3; width: 52; height: 26; radius: 13
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: "#F05A50" }
-            GradientStop { position: 1.0; color: "#C7362E" }
+            GradientStop { position: 0.0; color: "#F25F55" }
+            GradientStop { position: 1.0; color: "#D13A32" }
         }
         scale: searchMouse.pressed ? 0.94 : 1.0
         Behavior on scale { NumberAnimation { duration: 80 } }
@@ -311,9 +327,10 @@ Rectangle {
             anchors.centerIn: parent
             text: "搜索"
             color: "#FFFFFF"
-            font.pixelSize: 9
+            font.pixelSize: Theme.fsSub
             font.weight: Font.Medium
             font.family: Theme.fontFamily
+            renderType: Theme.textRender
         }
         MouseArea {
             id: searchMouse
@@ -328,21 +345,22 @@ Rectangle {
 
     // ── 分段切换 ──
     Rectangle {
-        x: 8; y: 27; width: 304; height: 18; radius: 9
-        color: "#11131A"; border.width: 1; border.color: "#232733"
+        x: 8; y: 34; width: 304; height: 24; radius: 12
+        color: "#0F121B"; border.width: 1; border.color: Theme.cBorder
         Repeater {
             model: searchPage.tabLabels
             Rectangle {
-                x: 1 + index * 75.5; y: 1
-                width: 74.5; height: 16; radius: 8
+                x: 2 + index * 75; y: 2
+                width: 75; height: 20; radius: 10
                 color: searchPage.activeTab === index ? Theme.cRed : "transparent"
                 Text {
                     anchors.centerIn: parent
                     text: modelData
                     color: searchPage.activeTab === index ? "#FFFFFF" : Theme.cSub
-                    font.pixelSize: 9
+                    font.pixelSize: Theme.fsSub
                     font.weight: searchPage.activeTab === index ? Font.Medium : Font.Normal
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
                 MouseArea {
                     anchors.fill: parent
@@ -356,11 +374,11 @@ Rectangle {
     Flickable {
         id: discoverArea
         anchors.top: parent.top
-        anchors.topMargin: 48
+        anchors.topMargin: 63
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 30
+        anchors.bottomMargin: 2
         visible: !searchPage.hasSearched
         clip: true
         contentWidth: width
@@ -369,38 +387,64 @@ Rectangle {
 
         Column {
             id: discoverCol
-            x: 8
-            y: 2
-            width: parent.width - 16
-            spacing: 6
+            x: 10
+            y: 0
+            width: parent.width - 20
+            spacing: 8
 
             Row {
-                spacing: 5
-                Rectangle { width: 2; height: 10; radius: 1; color: Theme.cRed; anchors.verticalCenter: parent.verticalCenter }
+                spacing: 6
+                Rectangle { width: 3; height: 12; radius: 1.5; color: Theme.cRed; anchors.verticalCenter: parent.verticalCenter }
                 Text {
+                    anchors.verticalCenter: parent.verticalCenter
                     text: "热门搜索"
                     color: Theme.cBright
-                    font.pixelSize: 10
-                    font.weight: Font.Medium
+                    font.pixelSize: Theme.fsBody
+                    font.weight: Font.DemiBold
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: searchPage.hotLoading
+                    text: "更新中…"
+                    color: Theme.cOff
+                    font.pixelSize: Theme.fsCap
+                    font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
             }
             Flow {
                 width: parent.width
-                spacing: 5
+                spacing: 6
                 Repeater {
                     model: searchPage.hotKeywords
                     Rectangle {
-                        width: hotTxt.width + 16; height: 22; radius: 11
+                        width: hotRow.width + 20; height: 27; radius: 13
                         color: hotMouse.pressed ? Theme.cSurface2 : Theme.cSurface
-                        border.width: 1; border.color: Theme.cBorder
-                        Text {
-                            id: hotTxt
+                        border.width: 1
+                        border.color: index < 3 ? Theme.cRedLine : Theme.cBorder
+                        Row {
+                            id: hotRow
                             anchors.centerIn: parent
-                            text: index < 3 ? "# " + modelData : modelData
-                            color: index < 3 ? Theme.cRedSoft : Theme.cSub
-                            font.pixelSize: 8
-                            font.family: Theme.fontFamily
+                            spacing: 4
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: index + 1
+                                color: index === 0 ? Theme.cRedSoft : (index < 3 ? Theme.cGold : Theme.cOff)
+                                font.pixelSize: Theme.fsCap
+                                font.weight: Font.Bold
+                                font.family: Theme.fontFamily
+                                renderType: Theme.textRender
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData
+                                color: index < 3 ? Theme.cRedSoft : Theme.cText
+                                font.pixelSize: Theme.fsSub
+                                font.family: Theme.fontFamily
+                                renderType: Theme.textRender
+                            }
                         }
                         MouseArea {
                             id: hotMouse
@@ -413,25 +457,28 @@ Rectangle {
 
             Row {
                 visible: searchPage.searchHistory.length > 0
-                spacing: 5
-                Rectangle { width: 2; height: 10; radius: 1; color: Theme.cRed; anchors.verticalCenter: parent.verticalCenter }
+                spacing: 6
+                Rectangle { width: 3; height: 12; radius: 1.5; color: Theme.cRed; anchors.verticalCenter: parent.verticalCenter }
                 Text {
+                    anchors.verticalCenter: parent.verticalCenter
                     text: "搜索历史"
                     color: Theme.cBright
-                    font.pixelSize: 10
-                    font.weight: Font.Medium
+                    font.pixelSize: Theme.fsBody
+                    font.weight: Font.DemiBold
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
-                Item { width: 150; height: 1 }
+                Item { width: 178; height: 1 }
                 Text {
+                    anchors.verticalCenter: parent.verticalCenter
                     text: "清空"
                     color: Theme.cRedSoft
-                    font.pixelSize: 8
+                    font.pixelSize: Theme.fsCap
                     font.family: Theme.fontFamily
-                    anchors.verticalCenter: parent.verticalCenter
+                    renderType: Theme.textRender
                     MouseArea {
                         anchors.fill: parent
-                        anchors.margins: -5
+                        anchors.margins: -6
                         onClicked: ApiClient.clearSearchHistory(function(d) {
                             if (d && d.code === 200) searchPage.searchHistory = []
                         })
@@ -441,11 +488,11 @@ Rectangle {
             Flow {
                 visible: searchPage.searchHistory.length > 0
                 width: parent.width
-                spacing: 5
+                spacing: 6
                 Repeater {
                     model: searchPage.searchHistory
                     Rectangle {
-                        width: histTxt.width + 16; height: 22; radius: 11
+                        width: histTxt.width + 20; height: 27; radius: 13
                         color: histMouse.pressed ? Theme.cSurface2 : "transparent"
                         border.width: 1; border.color: Theme.cBorder
                         Text {
@@ -453,8 +500,9 @@ Rectangle {
                             anchors.centerIn: parent
                             text: modelData
                             color: Theme.cSub
-                            font.pixelSize: 8
+                            font.pixelSize: Theme.fsSub
                             font.family: Theme.fontFamily
+                            renderType: Theme.textRender
                         }
                         MouseArea {
                             id: histMouse
@@ -471,30 +519,30 @@ Rectangle {
     ListView {
         id: songList
         anchors.top: parent.top
-        anchors.topMargin: 46
+        anchors.topMargin: 63
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 30
+        anchors.bottomMargin: 2
         clip: true
         visible: searchPage.hasSearched && searchPage.activeTab === 0
         model: searchPage.searchResults
-        cacheBuffer: 240
-        spacing: 0
+        cacheBuffer: 260
+        spacing: 2
         boundsBehavior: Flickable.StopAtBounds
 
-        header: Item { width: 1; height: 2 }
-        footer: Item { width: 1; height: 8 }
+        header: Item { width: 1; height: 0 }
+        footer: Item { width: 1; height: 6 }
 
         delegate: Rectangle {
             id: songRow
             x: 6
             width: songList.width - 12
-            height: 30
-            radius: 8
-            color: songRow.isPlaying ? "#241719" : "transparent"
+            height: 38
+            radius: 9
+            color: songRow.isPlaying ? Theme.cRedTint : (rowMouse.pressed ? Theme.cSurface : "transparent")
             border.width: songRow.isPlaying ? 1 : 0
-            border.color: "#3A2326"
+            border.color: Theme.cRedLine
 
             readonly property bool isPlaying: songRow.songId !== "" && songRow.songId !== undefined
                                             && searchPage.currentSong !== null
@@ -506,31 +554,34 @@ Rectangle {
             // 序号 / 播放中跳动均衡器
             Text {
                 visible: !songRow.isPlaying
-                x: 8; y: 9; width: 12
+                x: 6; y: 0; width: 16; height: 38
+                verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: Text.AlignHCenter
                 text: index + 1
                 color: Theme.cOff
-                font.pixelSize: 8
+                font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
             Row {
                 visible: songRow.isPlaying
-                x: 10; y: 11
+                x: 10; y: 14
                 spacing: 2
-                Rectangle { width: 2; height: 8; radius: 1; color: Theme.cRed }
-                Rectangle { y: 2; width: 2; height: 12; radius: 1; color: Theme.cRed }
-                Rectangle { y: 4; width: 2; height: 6; radius: 1; color: Theme.cRed }
+                Rectangle { width: 2; height: 6; radius: 1; color: Theme.cRed }
+                Rectangle { y: -3; width: 2; height: 12; radius: 1; color: Theme.cRed }
+                Rectangle { y: -1; width: 2; height: 9; radius: 1; color: Theme.cRed }
             }
 
             Text {
                 id: songTitle
-                x: 28; y: 3
-                width: 200 - 28 - (vipBadge.visible ? 26 : 0)
+                x: 28; y: 4
+                width: 166 - (vipBadge.visible ? 28 : 0)
                 text: modelData.name || "未知歌曲"
                 color: songRow.isPlaying ? Theme.cRedSoft : Theme.cBright
-                font.pixelSize: 10
+                font.pixelSize: Theme.fsBody
                 font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
@@ -539,75 +590,80 @@ Rectangle {
                 visible: modelData.vip === true
                 anchors.left: songTitle.right
                 anchors.leftMargin: 4
-                y: 5
-                width: 20; height: 11; radius: 3
+                y: 6
+                width: 22; height: 12; radius: 3
                 color: Theme.cGoldBg; border.width: 1; border.color: Theme.cGoldLine
                 Text {
                     anchors.centerIn: parent
                     text: "VIP"
                     color: Theme.cGold
-                    font.pixelSize: 6
-                    font.weight: Font.Medium
+                    font.pixelSize: 7
+                    font.weight: Font.Bold
                     font.family: Theme.fontFamily
+                    renderType: Theme.textRender
                 }
             }
             Text {
-                x: 28; y: 16
-                width: 176
+                x: 28; y: 21
+                width: 166
                 text: (modelData.artist || "未知歌手") + (modelData.album ? " · " + modelData.album : "")
                 color: Theme.cSub
-                font.pixelSize: 8
+                font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
 
             // 红心胶囊
             Rectangle {
-                x: 210; y: 7; width: 26; height: 16; radius: 8
+                x: 194; y: 7; width: 30; height: 24; radius: 12
                 color: songRow.liked ? Theme.cRedTint : Theme.cSurface2
                 border.width: 1
                 border.color: songRow.liked ? Theme.cRedLine : Theme.cBorder
                 AppIcon {
                     anchors.centerIn: parent
-                    size: 10; name: "heart"
-                    color: songRow.liked ? Theme.cRed : Theme.cOff
+                    size: 13; name: "heart"
+                    color: songRow.liked ? Theme.cRed : Theme.cSub
                     filled: songRow.liked
                 }
-            }
-            MouseArea {
-                x: 205; y: 3; width: 36; height: 24
-                onClicked: searchPage.toggleLike(modelData)
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    onClicked: searchPage.toggleLike(modelData)
+                }
             }
 
             // 评论数胶囊
             Rectangle {
-                x: 240; y: 7; width: 46; height: 16; radius: 8
+                x: 228; y: 7; width: 64; height: 24; radius: 12
                 color: Theme.cSurface2
                 border.width: 1; border.color: Theme.cBorder
                 Row {
                     anchors.centerIn: parent
-                    spacing: 2
-                    AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 8; name: "message"; color: Theme.cOff }
+                    spacing: 3
+                    AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 11; name: "message"; color: Theme.cSub }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: searchPage.fmtCount(songRow.commentTotal)
-                        color: Theme.cSub
-                        font.pixelSize: 7
+                        color: Theme.cText
+                        font.pixelSize: Theme.fsCap
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                     }
                 }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    onClicked: searchPage.openSongComments(modelData)
+                }
             }
-            MouseArea {
-                x: 236; y: 3; width: 54; height: 24
-                onClicked: searchPage.openSongComments(modelData)
-            }
-
-            AppIcon { x: 294; y: 10; size: 12; name: "more"; color: Theme.cOff }
 
             // 整行点击播放（放在按钮之下）
             MouseArea {
-                x: 0; y: 0; width: 204; height: 30
+                id: rowMouse
+                z: -1
+                anchors.fill: parent
                 onClicked: searchPage.playSong(modelData, searchPage.searchResults)
             }
         }
@@ -617,44 +673,54 @@ Rectangle {
     ListView {
         id: playlistList
         anchors.top: parent.top
-        anchors.topMargin: 46
+        anchors.topMargin: 63
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 30
+        anchors.bottomMargin: 2
         clip: true
         visible: searchPage.hasSearched && searchPage.activeTab === 1
         model: searchPage.playlistResults
-        cacheBuffer: 200
+        cacheBuffer: 240
+        spacing: 2
         boundsBehavior: Flickable.StopAtBounds
-        header: Item { width: 1; height: 2 }
+        header: Item { width: 1; height: 0 }
         delegate: Rectangle {
-            x: 6; width: playlistList.width - 12; height: 34; radius: 8
-            color: plMouse.pressed ? Theme.cSurface2 : "transparent"
+            x: 6; width: playlistList.width - 12; height: 48; radius: 10
+            color: plMouse.pressed ? Theme.cSurface2 : "#141824"
             CoverArt {
-                x: 2; y: 3; width: 28; height: 28; radius: 7
+                x: 8; y: 6; width: 36; height: 36; radius: 9
                 source: modelData.cover || ""
                 fallbackA: "#3B7BB8"; fallbackB: "#1B2A44"
             }
             Text {
-                x: 38; y: 4; width: parent.width - 46
+                x: 52; y: 7; width: parent.width - 52 - 24
                 text: modelData.name
-                color: Theme.cText
-                font.pixelSize: 9; font.weight: Font.Medium
+                color: Theme.cBright
+                font.pixelSize: Theme.fsBody
+                font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
             Text {
-                x: 38; y: 19; width: parent.width - 46
+                x: 52; y: 24; width: parent.width - 52 - 24
                 text: searchPage.fmtPlayCount(modelData.playCount)
-                      + (modelData.trackCount > 0 ? " · " + modelData.trackCount + " 首" : "")
+                      + (modelData.trackCount > 0 ? (modelData.playCount > 0 ? " · " : "") + modelData.trackCount + " 首" : "")
                       + (modelData.creator ? " · by " + modelData.creator : "")
                 color: Theme.cOff
-                font.pixelSize: 7
+                font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
+            }
+            AppIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                size: 12; name: "chevron-right"; color: Theme.cOff
             }
             MouseArea {
                 id: plMouse
@@ -668,42 +734,46 @@ Rectangle {
     ListView {
         id: artistList
         anchors.top: parent.top
-        anchors.topMargin: 46
+        anchors.topMargin: 63
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 30
+        anchors.bottomMargin: 2
         clip: true
         visible: searchPage.hasSearched && searchPage.activeTab === 2
         model: searchPage.artistResults
-        cacheBuffer: 200
+        cacheBuffer: 240
+        spacing: 2
         boundsBehavior: Flickable.StopAtBounds
-        header: Item { width: 1; height: 2 }
+        header: Item { width: 1; height: 0 }
         delegate: Rectangle {
-            x: 6; width: artistList.width - 12; height: 34; radius: 8
-            color: arMouse.pressed ? Theme.cSurface2 : "transparent"
+            x: 6; width: artistList.width - 12; height: 48; radius: 10
+            color: arMouse.pressed ? Theme.cSurface2 : "#141824"
             CoverArt {
-                x: 2; y: 3; width: 28; height: 28; circular: true; radius: 14
+                x: 8; y: 6; width: 36; height: 36; circular: true; radius: 18
                 source: modelData.cover || ""
                 fallbackA: "#7B62B8"; fallbackB: "#3B2F7A"
             }
             Text {
-                x: 38; y: 4; width: parent.width - 46
+                x: 52; y: 7; width: parent.width - 52 - 24
                 text: modelData.name
-                color: Theme.cText
-                font.pixelSize: 9; font.weight: Font.Medium
+                color: Theme.cBright
+                font.pixelSize: Theme.fsBody
+                font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
             Text {
-                x: 38; y: 19; width: parent.width - 46
+                x: 52; y: 24; width: parent.width - 52 - 24
                 text: (modelData.alias ? modelData.alias + " · " : "")
                       + (modelData.albumSize > 0 ? modelData.albumSize + " 张专辑" : "歌手")
                       + " · 点击查看歌曲"
                 color: Theme.cOff
-                font.pixelSize: 7
+                font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
@@ -722,42 +792,52 @@ Rectangle {
     ListView {
         id: albumList
         anchors.top: parent.top
-        anchors.topMargin: 46
+        anchors.topMargin: 63
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 30
+        anchors.bottomMargin: 2
         clip: true
         visible: searchPage.hasSearched && searchPage.activeTab === 3
         model: searchPage.albumResults
-        cacheBuffer: 200
+        cacheBuffer: 240
+        spacing: 2
         boundsBehavior: Flickable.StopAtBounds
-        header: Item { width: 1; height: 2 }
+        header: Item { width: 1; height: 0 }
         delegate: Rectangle {
-            x: 6; width: albumList.width - 12; height: 34; radius: 8
-            color: alMouse.pressed ? Theme.cSurface2 : "transparent"
+            x: 6; width: albumList.width - 12; height: 48; radius: 10
+            color: alMouse.pressed ? Theme.cSurface2 : "#141824"
             CoverArt {
-                x: 2; y: 3; width: 28; height: 28; radius: 7
+                x: 8; y: 6; width: 36; height: 36; radius: 9
                 source: modelData.cover || ""
-                fallbackA: "#B85A34"; fallbackB: "#3A2118"
+                fallbackA: "#BE6038"; fallbackB: "#3E2419"
             }
             Text {
-                x: 38; y: 4; width: parent.width - 46
+                x: 52; y: 7; width: parent.width - 52 - 24
                 text: modelData.name
-                color: Theme.cText
-                font.pixelSize: 9; font.weight: Font.Medium
+                color: Theme.cBright
+                font.pixelSize: Theme.fsBody
+                font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
             Text {
-                x: 38; y: 19; width: parent.width - 46
+                x: 52; y: 24; width: parent.width - 52 - 24
                 text: modelData.artist + (modelData.size > 0 ? " · " + modelData.size + " 首" : "")
                 color: Theme.cOff
-                font.pixelSize: 7
+                font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
+            }
+            AppIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                size: 12; name: "chevron-right"; color: Theme.cOff
             }
             MouseArea {
                 id: alMouse
@@ -770,16 +850,19 @@ Rectangle {
     // ── 搜索中 / 空结果 / 失败 ──
     Text {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: -12
+        anchors.verticalCenterOffset: -8
         visible: searchPage.searching
         text: "正在搜索…"
         color: Theme.cOff
-        font.pixelSize: 9
+        font.pixelSize: Theme.fsBody
         font.family: Theme.fontFamily
+        renderType: Theme.textRender
     }
     Text {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: -12
+        anchors.verticalCenterOffset: -8
+        width: parent.width - 40
+        horizontalAlignment: Text.AlignHCenter
         visible: !searchPage.searching && searchPage.hasSearched
                  && ((searchPage.activeTab === 0 && searchPage.searchResults.length === 0)
                      || (searchPage.activeTab === 1 && searchPage.playlistResults.length === 0)
@@ -787,23 +870,9 @@ Rectangle {
                      || (searchPage.activeTab === 3 && searchPage.albumResults.length === 0))
         text: searchPage.searchError !== "" ? searchPage.searchError : "没有找到相关结果，换个关键词试试"
         color: Theme.cOff
-        font.pixelSize: 9
+        font.pixelSize: Theme.fsBody
         font.family: Theme.fontFamily
-    }
-
-    // ── 底部 Mini 播放栏 ──
-    MiniPlayer {
-        y: 140
-        width: 320
-        z: 20
-        song: searchPage.currentSong
-        playState: searchPage.playState
-        progress: searchPage.progress
-        queueCount: searchPage.playlistLength
-        onOpenPlayer: searchPage.openPlayer()
-        onPrevClicked: searchPage.prevClicked()
-        onNextClicked: searchPage.nextClicked()
-        onPlayPauseClicked: searchPage.playPauseClicked()
-        onQueueClicked: searchPage.queueClicked()
+        renderType: Theme.textRender
+        wrapMode: Text.Wrap
     }
 }

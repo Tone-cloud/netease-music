@@ -2,36 +2,41 @@ pragma Singleton
 import QtQuick 2.12
 
 // 设计 token 与公共资源（固定 320×170，2 代词典笔 YDP02X）。
-// 颜色值只在这里定义一次；旧页面沿用的语义名统一别名到 token，改配色改这里即可。
+// 颜色、字号、渲染方式只在这里定义一次；页面直接引用 token。
 Item {
     readonly property real screenWidth: 320
     readonly property real screenHeight: 170
 
-    // ── 设计 token（深色玻璃风格）──
-    readonly property color cBg:        "#080A0F"
-    readonly property color cSurface:   "#14161E"
-    readonly property color cSurface2:  "#1C202B"
-    readonly property color cBorder:    "#262A36"
-    readonly property color cBorderHi:  "#343A4A"
-    readonly property color cText:      "#E9EBF2"
-    readonly property color cBright:    "#F6F7FB"
-    readonly property color cSub:       "#A6AAB8"
-    readonly property color cOff:       "#717684"
+    // ── 色彩（深色玻璃 + 网易云红，提高文字对比度）──
+    readonly property color cBg:        "#07090E"
+    readonly property color cSurface:   "#151925"
+    readonly property color cSurface2:  "#202637"
+    readonly property color cSurface3:  "#2B3247"
+    readonly property color cBorder:    "#2B3142"
+    readonly property color cBorderHi:  "#3D465C"
+    readonly property color cText:      "#EDF0F7"
+    readonly property color cBright:    "#FFFFFF"
+    readonly property color cSub:       "#B7BCCB"
+    readonly property color cOff:       "#8D94A8"
     readonly property color cRed:       "#E0453C"
-    readonly property color cRedSoft:   "#FF8A80"
-    readonly property color cRedTint:   "#2C181B"
-    readonly property color cRedLine:   "#5C2C2F"
-    readonly property color cGold:      "#F0B35C"
-    readonly property color cGoldBg:    "#2A2114"
-    readonly property color cGoldLine:  "#5C4520"
-    readonly property color cGreen:     "#8FBE96"
-    readonly property color cGreenBg:   "#16261B"
-    readonly property color cGreenLine: "#2C4A33"
-    readonly property color cLine:      "#232733"
+    readonly property color cRedHi:     "#F05A50"
+    readonly property color cRedSoft:   "#FF938A"
+    readonly property color cRedTint:   "#351B1E"
+    readonly property color cRedLine:   "#6B3237"
+    readonly property color cGold:      "#F2B65F"
+    readonly property color cGoldBg:    "#2C2213"
+    readonly property color cGoldLine:  "#5F4820"
+    readonly property color cGreen:     "#84D39C"
+    readonly property color cGreenBg:   "#15281D"
+    readonly property color cGreenLine: "#2E5238"
+    readonly property color cBlue:      "#64AEF0"
+    readonly property color cBlueBg:    "#16263A"
+    readonly property color cBlueLine:  "#2C4C6E"
+    readonly property color cLine:      "#232838"
 
-    // ── 语义别名（旧页面沿用）──
+    // ── 语义别名 ──
     readonly property color primary:      cRed
-    readonly property color primaryLight: "#F25D53"
+    readonly property color primaryLight: cRedHi
     readonly property color primaryDark:  "#C2332C"
     readonly property color redSoft:      cRedTint
     readonly property color redLine:      cRedLine
@@ -39,30 +44,41 @@ Item {
     readonly property color bgPrimary:    cBg
     readonly property color bgSecondary:  cSurface
     readonly property color bgTertiary:   cSurface2
-    readonly property color bgCard:       "#1A1D27"
-    readonly property color bgCardHover:  "#242836"
-    readonly property color bgOverlay:    "#D907080C"
+    readonly property color bgCard:       "#1A1F2C"
+    readonly property color bgCardHover:  "#242B3C"
+    readonly property color bgOverlay:    "#E6070910"
     readonly property color border:       cBorder
     readonly property color borderLight:  cBorderHi
-    readonly property color textPrimary:  cBright
+    readonly property color textPrimary:  cText
     readonly property color textSecondary: cSub
     readonly property color textTertiary: cOff
-    readonly property color error:        "#FF5A5A"
+    readonly property color error:        "#FF6B63"
     readonly property color success:      cGreen
     readonly property color warning:      cGold
 
-    // ── 旧页面字号（新页面直接写像素值）──
-    readonly property int fontTiny: 11
-    readonly property int fontSmall: 12
-    readonly property int fontBody: 14
-    readonly property int fontMedium: 17
-    readonly property int fontLarge: 20
+    // ── 字号（320×170 下的统一刻度）──
+    readonly property int fsDisplay: 26
+    readonly property int fsTitle:   15
+    readonly property int fsHead:    13
+    readonly property int fsBody:    11
+    readonly property int fsSub:     10
+    readonly property int fsCap:     9
+    readonly property int fsMini:    8
 
-    readonly property int titleBarHeight: 28
-    readonly property int animSlow: 350
+    // 旧页面别名
+    readonly property int fontTiny: 10
+    readonly property int fontSmall: 11
+    readonly property int fontBody: 12
+    readonly property int fontMedium: 15
+    readonly property int fontLarge: 18
+
+    readonly property int titleBarHeight: 32
+    readonly property int animSlow: 300
     readonly property string fontFamily: typeof qmlGlobal !== "undefined" && qmlGlobal.fontFamily
                                          ? qmlGlobal.fontFamily
                                          : "sans-serif"
+    // 小字号用原生栅格化，避免距离场渲染发虚
+    readonly property int textRender: Text.NativeRendering
 
     function withAlpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
@@ -76,6 +92,7 @@ Item {
         "chevron-left": ["M15 18l-6-6 6-6"],
         "chevron-right": ["M9 18l6-6-6-6"],
         "chevron-down": ["M6 9l6 6 6-6"],
+        "chevron-up": ["m18 15-6-6-6 6"],
         "heart": ["M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"],
         "message": ["M7.9 20A9 9 0 1 0 4 16.1L2 22Z"],
         "thumbs-up": ["M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88", "M7 10v12"],
@@ -93,7 +110,13 @@ Item {
         "moon": ["M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"],
         "headphones": ["M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"],
         "dumbbell": ["m6.5 6.5 11 11", "m21 21-1-1", "m3 3 1 1", "m18 22 4-4", "m2 6 4-4", "m3 10 7-7", "m14 21 7-7"],
-        "more": ["M5 12h.01", "M12 12h.01", "M19 12h.01"]
+        "folder": ["M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"],
+        "music": ["M9 18V5l12-2v13", "M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", "M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"],
+        "refresh": ["M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", "M21 3v5h-5", "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", "M8 16H3v5"],
+        "x": ["M18 6 6 18", "m6 6 12 12"],
+        "check": ["M20 6 9 17l-5-5"],
+        "trash": ["M3 6h18", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", "M10 11v6", "M14 11v6"],
+        "clock": ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M12 6v6l4 2"]
     })
 
     property var _icoCache: ({})
@@ -125,8 +148,9 @@ Item {
         var d = ""
         for (var i = 0; i < paths.length; ++i) d += '<path d="' + paths[i] + '"/>'
         var sw = 2
-        if (size > 0 && size <= 11) sw = 2.4
-        else if (size > 11 && size <= 13) sw = 2.2
+        if (size > 0 && size <= 11) sw = 2.3
+        else if (size > 11 && size <= 15) sw = 2
+        else if (size > 15) sw = 1.8
         var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
                 + '<g fill="' + (filled ? color : "none") + '" stroke="' + color + '" stroke-width="' + sw
                 + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</g></svg>'
@@ -141,9 +165,9 @@ Item {
             return '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="170" viewBox="0 0 320 170" preserveAspectRatio="none">'
                  + '<defs>'
                  + '<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">'
-                 + '<stop offset="0" stop-color="#0B0D13" stop-opacity="0.5"/>'
-                 + '<stop offset="0.55" stop-color="#080A10" stop-opacity="0.82"/>'
-                 + '<stop offset="1" stop-color="#06070B" stop-opacity="0.96"/></linearGradient>'
+                 + '<stop offset="0" stop-color="#0B0D13" stop-opacity="0.52"/>'
+                 + '<stop offset="0.55" stop-color="#080A10" stop-opacity="0.84"/>'
+                 + '<stop offset="1" stop-color="#06070B" stop-opacity="0.97"/></linearGradient>'
                  + '<radialGradient id="g1" cx="0.17" cy="0.42" r="0.62">'
                  + '<stop offset="0" stop-color="#E0453C" stop-opacity="0.26"/>'
                  + '<stop offset="1" stop-color="#E0453C" stop-opacity="0"/></radialGradient>'
@@ -162,9 +186,9 @@ Item {
         return '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="170" viewBox="0 0 320 170" preserveAspectRatio="none">'
              + '<defs>'
              + '<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">'
-             + '<stop offset="0" stop-color="#12151F"/><stop offset="1" stop-color="#06080D"/></linearGradient>'
+             + '<stop offset="0" stop-color="#141824"/><stop offset="1" stop-color="#06080D"/></linearGradient>'
              + '<radialGradient id="g1" cx="0.86" cy="-0.04" r="0.72">'
-             + '<stop offset="0" stop-color="#E0453C" stop-opacity="0.16"/>'
+             + '<stop offset="0" stop-color="#E0453C" stop-opacity="0.18"/>'
              + '<stop offset="1" stop-color="#E0453C" stop-opacity="0"/></radialGradient>'
              + '<radialGradient id="g2" cx="0.02" cy="1" r="0.72">'
              + '<stop offset="0" stop-color="#3B7BB8" stop-opacity="0.16"/>'

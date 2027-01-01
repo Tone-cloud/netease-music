@@ -2,7 +2,8 @@ import QtQuick 2.12
 import "../components"
 import "../components/Format.js" as Fmt
 
-// 歌曲评论页：热评/最新切换、点赞、回复预览、发评论/回复、分页加载
+// 歌曲评论页：B 站风格评论展示（头像 + 昵称 + 正文 + 回复引用 + 时间/点赞），
+// 只读展示：最热/最新切换、点赞、分页加载；不提供写评论与回复入口。
 Rectangle {
     id: page
     objectName: "comments"
@@ -19,8 +20,6 @@ Rectangle {
     property string songName: ""
     property string artist: ""
     property bool isLoggedIn: false
-    property string userNickname: "云村听友"
-    property string userAvatar: ""
     property int total: 0
 
     property string sortMode: "hot"      // hot | new
@@ -31,7 +30,6 @@ Rectangle {
     property bool loadingMore: false
     property bool noMore: false
     property string loadError: ""
-    property var replyTarget: null
     property int pageSize: 20
 
     readonly property var avatarPalette: [
@@ -116,7 +114,6 @@ Rectangle {
         page.viewModel = []
         page.noMore = false
         page.loadError = ""
-        page.replyTarget = null
         page.loading = false
         page.loadingMore = false
         if (!page.songId) {
@@ -221,77 +218,20 @@ Rectangle {
         })
     }
 
-    function startReply(item) {
-        page.replyTarget = { commentId: String(item.commentId), nickname: item.nickname }
-    }
-
-    function clearReply() { page.replyTarget = null }
-
-    function sendComment(raw) {
-        var text = String(raw || "").trim()
-        if (!text) return
-        if (!page.isLoggedIn) {
-            page.toastMessage("请先登录后再评论")
-            return
-        }
-        if (!page.songId) return
-        var target = page.replyTarget
-        ApiClient.commentPost(page.songId, text, target ? target.commentId : "0", function(d) {
-            if (d && d.code === 200) {
-                var created = d.comment || (d.data && d.data.comment) || null
-                var mapped = null
-                if (created) {
-                    mapped = page.mapComment(created, false)
-                    if (mapped) {
-                        mapped.nickname = page.userNickname || mapped.nickname
-                        if (page.userAvatar) mapped.avatar = page.userAvatar
-                        mapped.liked = false
-                        mapped.likedCount = 0
-                        mapped.hot = false
-                        mapped.time = mapped.time || Date.now()
-                    }
-                }
-                if (!mapped) {
-                    mapped = {
-                        commentId: "local-" + Date.now(), content: text, time: Date.now(),
-                        liked: false, likedCount: 0, nickname: page.userNickname || "我",
-                        avatar: page.userAvatar || "", hot: false, replied: null, replyCount: 0
-                    }
-                }
-                page.comments.unshift(mapped)
-                page.total = page.total + 1
-                page.commentCountChanged(page.total)
-                page.replyTarget = null
-                page.rebuildView()
-                page.toastMessage(target ? "回复成功" : "评论成功")
-            } else {
-                var m = (d && (d.msg || d.message)) || "发送失败"
-                page.toastMessage("发送失败：" + m)
-            }
-        }, function(e) {
-            page.toastMessage("发送失败：" + e)
-        })
-    }
-
-    VirtualKeyboardInput {
-        id: keyboard
-        onAccepted: function(content) { page.sendComment(content) }
-    }
-
     // 背景
     Image {
         anchors.fill: parent
         source: Theme.bgSource(0)
         sourceSize.width: 320; sourceSize.height: 170
-        smooth: true
+        smooth: false
     }
 
     // ── 顶栏 ──
     Rectangle {
-        x: 5; y: 2; width: 24; height: 20; radius: 10
+        x: 8; y: 3; width: 28; height: 26; radius: 13
         color: backMouse.pressed ? Theme.cSurface2 : Theme.cSurface
         border.width: 1; border.color: Theme.cBorder
-        AppIcon { anchors.centerIn: parent; size: 12; name: "chevron-left"; color: Theme.cText }
+        AppIcon { anchors.centerIn: parent; size: 14; name: "chevron-left"; color: Theme.cText }
         MouseArea {
             id: backMouse
             anchors.fill: parent
@@ -301,38 +241,41 @@ Rectangle {
     }
     Row {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 6
-        spacing: 4
+        y: 5
+        spacing: 5
         Text {
             text: "评论"
             color: Theme.cBright
-            font.pixelSize: 11
+            font.pixelSize: Theme.fsTitle
             font.weight: Font.DemiBold
             font.family: Theme.fontFamily
+            renderType: Theme.textRender
         }
         Text {
+            anchors.verticalCenter: parent.verticalCenter
             text: page.total > 0 ? page.fmtCount(page.total) : ""
             color: Theme.cSub
-            font.pixelSize: 9
+            font.pixelSize: Theme.fsSub
             font.family: Theme.fontFamily
-            topPadding: 2
+            renderType: Theme.textRender
         }
     }
     Rectangle {
-        x: 281; y: 2; width: 34; height: 20; radius: 10
+        x: 258; y: 3; width: 54; height: 26; radius: 13
         color: sortMouse.pressed ? Theme.cSurface2 : Theme.cSurface
         border.width: 1; border.color: Theme.cBorder
         Row {
             anchors.centerIn: parent
-            spacing: 1
+            spacing: 3
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.sortMode === "hot" ? "最热" : "最新"
-                color: Theme.cSub
-                font.pixelSize: 9
+                color: Theme.cText
+                font.pixelSize: Theme.fsSub
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
-            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 8; name: "chevron-down"; color: Theme.cOff }
+            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 10; name: "chevron-down"; color: Theme.cOff }
         }
         MouseArea {
             id: sortMouse
@@ -348,42 +291,27 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.topMargin: 26
-        anchors.bottom: writeBar.top
-        anchors.bottomMargin: 4
+        anchors.topMargin: 35
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 2
         clip: true
         model: page.viewModel
-        spacing: 6
-        cacheBuffer: 400
+        spacing: 0
+        cacheBuffer: 500
         boundsBehavior: Flickable.StopAtBounds
-
-        header: Item { width: 1; height: 2 }
 
         delegate: Item {
             id: row
             width: list.width
-            height: card.height + 0
-
-            Rectangle {
-                id: card
-                x: 8
-                width: parent.width - 16
-                height: col.height + 12
-                radius: 10
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "#1A1D27" }
-                    GradientStop { position: 1.0; color: "#12141C" }
-                }
-                border.width: 1; border.color: "#272B38"
-            }
+            height: bodyCol.height + 20
 
             // 头像
             Item {
-                x: 8 + 8; y: 6
-                width: 24; height: 24
+                x: 10; y: 10
+                width: 28; height: 28
                 CoverArt {
                     anchors.fill: parent
-                    circular: true; radius: 12
+                    circular: true; radius: 14
                     visible: modelData.avatar !== ""
                     source: modelData.avatar
                     fallbackA: page.avatarColors(modelData.nickname)[0]
@@ -392,7 +320,7 @@ Rectangle {
                 Rectangle {
                     anchors.fill: parent
                     visible: modelData.avatar === ""
-                    radius: 12
+                    radius: 14
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: page.avatarColors(modelData.nickname)[0] }
                         GradientStop { position: 1.0; color: page.avatarColors(modelData.nickname)[1] }
@@ -401,35 +329,37 @@ Rectangle {
                         anchors.centerIn: parent
                         text: String(modelData.nickname || "云").charAt(0)
                         color: "#FFFFFF"
-                        font.pixelSize: 9
-                        font.weight: Font.Medium
+                        font.pixelSize: Theme.fsBody
+                        font.weight: Font.DemiBold
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                     }
                 }
             }
 
             Column {
-                id: col
-                x: 8 + 38
-                y: 6
-                width: card.width - 46
+                id: bodyCol
+                x: 46
+                y: 10
+                width: row.width - 46 - 12
                 spacing: 4
 
-                // 昵称 + 热评徽章 + 时间
+                // 昵称 + 热评徽章
                 Item {
                     width: parent.width
-                    height: 13
+                    height: 14
 
                     Text {
                         id: nick
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - (hotBadge.visible ? 38 : 0) - 46
+                        width: parent.width - (hotBadge.visible ? hotBadge.width + 5 : 0)
                         text: modelData.nickname
-                        color: Theme.cBright
-                        font.pixelSize: 9
+                        color: "#D3D8E6"
+                        font.pixelSize: Theme.fsSub
                         font.weight: Font.Medium
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
                         elide: Text.ElideRight
                         maximumLineCount: 1
                     }
@@ -437,31 +367,24 @@ Rectangle {
                         id: hotBadge
                         visible: modelData.hot === true
                         anchors.left: nick.right
-                        anchors.leftMargin: 4
+                        anchors.leftMargin: 5
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 32; height: 13; radius: 3
+                        width: 36; height: 14; radius: 4
                         color: Theme.cRedTint
                         border.width: 1; border.color: Theme.cRedLine
                         Row {
                             anchors.centerIn: parent
                             spacing: 2
-                            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 7; name: "flame"; color: Theme.cRedSoft }
+                            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 8; name: "flame"; color: Theme.cRedSoft }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "热评"
                                 color: Theme.cRedSoft
-                                font.pixelSize: 6
+                                font.pixelSize: 8
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                             }
                         }
-                    }
-                    Text {
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: page.fmtTime(modelData.time)
-                        color: Theme.cOff
-                        font.pixelSize: 8
-                        font.family: Theme.fontFamily
                     }
                 }
 
@@ -470,117 +393,125 @@ Rectangle {
                     width: parent.width
                     text: modelData.content
                     color: Theme.cText
-                    font.pixelSize: 10
-                    lineHeight: 1.25
+                    font.pixelSize: Theme.fsBody
+                    font.family: Theme.fontFamily
+                    renderType: Theme.textRender
+                    lineHeight: 1.32
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     maximumLineCount: 6
                     elide: Text.ElideRight
                 }
 
-                // 回复预览
+                // 回复引用
                 Rectangle {
                     visible: modelData.replied !== null && modelData.replied !== undefined
-                    width: parent.width; height: 16; radius: 6
-                    color: "#0E1017"; border.width: 1; border.color: "#1E222D"
-                    Text {
-                        x: 7
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - (replyCountText.visible ? 52 : 14)
-                        text: modelData.replied
-                              ? (modelData.replied.name + "：" + modelData.replied.content)
-                              : ""
-                        color: Theme.cSub
-                        font.pixelSize: 8
-                        font.family: Theme.fontFamily
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
+                    width: parent.width
+                    height: replyText.implicitHeight + 10
+                    radius: 6
+                    color: "#10131C"
+                    border.width: 1; border.color: "#1E2331"
+                    Rectangle {
+                        x: 0; y: 5
+                        width: 2; height: parent.height - 10
+                        radius: 1; color: Theme.cRed
                     }
                     Text {
-                        id: replyCountText
-                        anchors.right: parent.right
-                        anchors.rightMargin: 6
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: (modelData.replyCount || 0) > 0
-                        text: (modelData.replyCount || 0) + " 条 ›"
-                        color: Theme.cRedSoft
-                        font.pixelSize: 7
+                        id: replyText
+                        x: 8; y: 5
+                        width: parent.width - 16
+                        text: modelData.replied
+                              ? ('<span style="color:' + String(Theme.cRedSoft) + ';">回复 @'
+                                 + Fmt.escapeHtml(modelData.replied.name) + '：</span>'
+                                 + Fmt.escapeHtml(modelData.replied.content))
+                              : ""
+                        color: Theme.cSub
+                        font.pixelSize: Theme.fsCap
                         font.family: Theme.fontFamily
+                        renderType: Theme.textRender
+                        lineHeight: 1.25
+                        wrapMode: Text.Wrap
+                        textFormat: Text.StyledText
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
                     }
                 }
 
-                // 点赞 / 回复
+                // 时间 + 点赞
                 Item {
-                    width: parent.width; height: 14
+                    width: parent.width
+                    height: 22
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: page.fmtTime(modelData.time)
+                        color: Theme.cOff
+                        font.pixelSize: Theme.fsCap
+                        font.family: Theme.fontFamily
+                        renderType: Theme.textRender
+                    }
 
                     Rectangle {
-                        x: 0; y: 0; width: 54; height: 14; radius: 7
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: likeRow.width + 16
+                        height: 22; radius: 11
                         color: modelData.liked ? Theme.cRedTint : Theme.cSurface2
                         border.width: 1
                         border.color: modelData.liked ? Theme.cRedLine : Theme.cBorder
                         Row {
+                            id: likeRow
                             anchors.centerIn: parent
                             spacing: 3
                             AppIcon {
                                 anchors.verticalCenter: parent.verticalCenter
-                                size: 9; name: "thumbs-up"
-                                color: modelData.liked ? Theme.cRed : Theme.cSub
+                                size: 11; name: "thumbs-up"
+                                color: modelData.liked ? Theme.cRedSoft : Theme.cSub
                                 filled: modelData.liked
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: page.fmtCount(modelData.likedCount)
                                 color: modelData.liked ? Theme.cRedSoft : Theme.cSub
-                                font.pixelSize: 8
+                                font.pixelSize: Theme.fsCap
                                 font.family: Theme.fontFamily
+                                renderType: Theme.textRender
                             }
                         }
                         MouseArea {
                             anchors.fill: parent
-                            anchors.margins: -3
+                            anchors.margins: -4
                             onClicked: page.toggleLike(modelData)
                         }
                     }
-
-                    Rectangle {
-                        x: 58; y: 0; width: 46; height: 14; radius: 7
-                        color: Theme.cSurface2
-                        border.width: 1; border.color: Theme.cBorder
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: 3
-                            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 9; name: "message"; color: Theme.cSub }
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "回复"
-                                color: Theme.cSub
-                                font.pixelSize: 8
-                                font.family: Theme.fontFamily
-                            }
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -3
-                            onClicked: page.startReply(modelData)
-                        }
-                    }
                 }
+            }
+
+            // 分隔线
+            Rectangle {
+                x: 46
+                width: row.width - 46 - 10
+                height: 1
+                anchors.bottom: parent.bottom
+                color: Theme.cLine
             }
         }
 
         footer: Item {
             width: list.width
-            height: 24
+            height: page.viewModel.length > 0 ? 38 : 0
             Text {
                 anchors.centerIn: parent
                 text: {
                     if (page.loadingMore) return "正在加载更多…"
-                    if (page.noMore) return page.viewModel.length > 0 ? "没有更多评论了" : ""
+                    if (page.noMore) return "— 没有更多评论了 —"
                     return "点击加载更多评论"
                 }
-                color: Theme.cOff
-                font.pixelSize: 8
+                color: page.noMore ? Theme.cOff : Theme.cSub
+                font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
             MouseArea {
                 anchors.fill: parent
@@ -593,103 +524,39 @@ Rectangle {
     // 状态占位
     Column {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: 6
-        spacing: 6
+        anchors.verticalCenterOffset: 8
+        spacing: 10
         visible: page.loading || page.loadError !== "" || (!page.loading && page.viewModel.length === 0)
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
+            width: page.width - 60
+            horizontalAlignment: Text.AlignHCenter
             text: page.loading ? "正在加载评论…"
-                  : (page.loadError !== "" ? page.loadError : "还没有评论，来抢沙发吧")
-            color: Theme.cOff
-            font.pixelSize: 9
+                  : (page.loadError !== "" ? page.loadError : "还没有评论")
+            color: Theme.cSub
+            font.pixelSize: Theme.fsBody
             font.family: Theme.fontFamily
+            renderType: Theme.textRender
+            wrapMode: Text.Wrap
         }
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: page.loadError !== "" && !page.loading
-            width: 50; height: 18; radius: 9
-            color: Theme.cSurface2
-            border.width: 1; border.color: Theme.cBorder
+            width: 76; height: 28; radius: 14
+            color: retryMouse.pressed ? Theme.cSurface2 : Theme.cSurface
+            border.width: 1; border.color: Theme.cBorderHi
             Text {
                 anchors.centerIn: parent
                 text: "点击重试"
                 color: Theme.cRedSoft
-                font.pixelSize: 8
+                font.pixelSize: Theme.fsSub
                 font.family: Theme.fontFamily
+                renderType: Theme.textRender
             }
             MouseArea {
+                id: retryMouse
                 anchors.fill: parent
                 onClicked: page.reload()
-            }
-        }
-    }
-
-    // ── 底部写评论栏 ──
-    Rectangle {
-        id: writeBar
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 22
-        color: "#0C0E14"
-        Rectangle { width: parent.width; height: 1; color: Theme.cLine }
-
-        Rectangle {
-            id: inputBox
-            x: 8; y: 3; width: 268; height: 16; radius: 8
-            color: Theme.cSurface2
-            border.width: 1; border.color: Theme.cBorder
-            Text {
-                x: 10
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - (clearReplyBtn.visible ? 36 : 20)
-                text: page.replyTarget
-                      ? ("回复 @" + page.replyTarget.nickname + "：说点什么…")
-                      : "说点什么…"
-                color: Theme.cOff
-                font.pixelSize: 9
-                font.family: Theme.fontFamily
-                elide: Text.ElideRight
-                maximumLineCount: 1
-            }
-            MouseArea {
-                anchors.fill: parent
-                onClicked: keyboard.open("")
-            }
-        }
-        Rectangle {
-            id: clearReplyBtn
-            visible: page.replyTarget !== null
-            x: 258; y: 5; width: 14; height: 14; radius: 7
-            color: Theme.cSurface
-            Text {
-                anchors.centerIn: parent
-                text: "×"
-                color: Theme.cSub
-                font.pixelSize: 10
-                font.family: Theme.fontFamily
-            }
-            MouseArea {
-                anchors.fill: parent
-                anchors.margins: -3
-                onClicked: page.clearReply()
-            }
-        }
-        Rectangle {
-            x: 282; y: 2; width: 30; height: 18; radius: 9
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: "#F05A50" }
-                GradientStop { position: 1.0; color: "#C7362E" }
-            }
-            scale: sendMouse.pressed ? 0.92 : 1.0
-            Behavior on scale { NumberAnimation { duration: 80 } }
-            AppIcon { anchors.centerIn: parent; size: 10; name: "send"; color: "#FFFFFF" }
-            MouseArea {
-                id: sendMouse
-                anchors.fill: parent
-                anchors.margins: -2
-                onClicked: keyboard.open("")
             }
         }
     }
