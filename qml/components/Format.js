@@ -152,9 +152,131 @@ function speed(bytes) {
     return Math.round(v) + " B/s"
 }
 
-// 歌词元数据行（作词 / 作曲 / 编曲 / 制作人等）不进入歌词滚动展示
-var LYRIC_META_RE = /^\s*(作词|作曲|编曲|作词人|作曲人|词|曲|编|制作人|producer|lyricist|composer|arranger|op|sp|混音|母带|录音|和声|吉他|贝斯|鼓|弦乐|出品|发行|监制|统筹|策划|营销|音乐出品|录音师|混音师|母带工程师|人声|配唱|弦乐编写|制作统筹|词曲|音乐制作|编曲制作|特别鸣谢)\s*[:：]/i
+// 歌词元数据行（作词 / 作曲 / 编曲 / 制作人等）不进入歌词展示
+var LYRIC_META_RE = /^\s*(作词|作曲|编曲|作词人|作曲人|词|曲|编|制作人|producer|lyricist|composer|arranger|op|sp|混音|母带|录音|和声|吉他|贝斯|鼓|弦乐|出品|发行|监制|统筹|策划|营销|音乐出品|录音师|混音师|母带工程师|人声|配唱|弦乐编写|制作统筹|词曲|音乐制作|编曲制作|特别鸣谢|lyrics?\s*by|music\s*by|written\s*by|arranged\s*by|mixed\s*by|mastered\s*by|produced\s*by|recorded\s*by)\s*[:：]/i
 
 function isLyricMeta(text) {
     return LYRIC_META_RE.test(String(text || ""))
+}
+
+// ── 歌词（LRC）解析、翻译合并与按时间定位 ──
+
+// 增强型 LRC 的逐字时间标签 <mm:ss.xx> 与行首时间标签 [mm:ss.xx]
+var LRC_WORD_TAG_RE = /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g
+var LRC_TIME_TAG_RE = /^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/
+
+function lrcTagMs(match) {
+    var min = parseInt(match[1], 10) || 0
+    var sec = parseInt(match[2], 10) || 0
+    var frac = match[3] || ""
+    var ms = frac === "" ? 0 : (parseInt(frac, 10) || 0)
+    if (frac.length === 1) ms *= 100
+    else if (frac.length === 2) ms *= 10
+    return (min * 60 + sec) * 1000 + ms
+}
+
+// 清理歌词文本：去掉 <mm:ss.xx> 逐字标签并压缩多余空白
+function cleanLyricText(text) {
+    return String(text || "").replace(LRC_WORD_TAG_RE, "").replace(/\s+/g, " ").trim()
+}
+
+// 读取 LRC 的 [offset:±ms] 标签（无则 0）
+function lrcOffset(raw) {
+    var m = String(raw || "").match(/\[offset\s*[:：]\s*([+-]?\d+)\s*\]/i)
+    return m ? (parseInt(m[1], 10) || 0) : 0
+}
+
+// 解析 LRC：
+//  · 一行多个时间标签 [t1][t2]词 展开为多条
+//  · [offset:±ms] 整体平移时间；[ti:]/[ar:]/[al:]/[by:] 等标签行自动跳过
+//  · 跳过空行与 作词 / 作曲 / 编曲 等制作信息行
+//  · 输出按时间升序，同一时间同一文本去重，元素为 { time, text, trans }
+function parseLrc(raw) {
+    var src = String(raw || "").replace(/\r\n?/g, "\n")
+    if (!src) return []
+    var rows = src.split("\n")
+    var offset = lrcOffset(src)
+    var i
+    var out = []
+    var order = 0
+    for (i = 0; i < rows.length; ++i) {
+        var line = rows[i].trim()
+        if (!line || line.charAt(0) !== "[") continue
+        var rest = line
+        var times = []
+        var m = null
+        while ((m = LRC_TIME_TAG_RE.exec(rest)) !== null) {
+            times.push(lrcTagMs(m))
+            rest = rest.substring(m[0].length)
+        }
+        if (times.length === 0) continue
+        var text = cleanLyricText(rest)
+        if (!text) continue
+        if (isLyricMeta(text)) continue
+        for (var k = 0; k < times.length; ++k)
+            out.push({ time: Math.max(0, times[k] + offset), text: text, trans: "", _o: order++ })
+    }
+    out.sort(function(a, b) { return a.time - b.time || a._o - b._o })
+    var merged = []
+    for (i = 0; i < out.length; ++i) {
+        var it = out[i]
+        if (merged.length > 0) {
+            var last = merged[merged.length - 1]
+            if (last.time === it.time && last.text === it.text) continue
+        }
+        merged.push({ time: it.time, text: it.text, trans: "" })
+    }
+    return merged
+}
+
+// 合并翻译歌词（网易云 tlyric）：优先精确时间，其次 ±120ms 内最近一条
+function mergeTranslation(lines, transRaw, baseOffset) {
+    if (!lines || lines.length === 0) return lines
+    var shift = Number(baseOffset || 0)
+    var trans = parseLrc(transRaw)
+    if (trans.length === 0) return lines
+    var exact = {}
+    var i
+    for (i = 0; i < trans.length; ++i) {
+        trans[i].time = Math.max(0, trans[i].time + shift)
+        exact[String(trans[i].time)] = trans[i].text
+    }
+    for (i = 0; i < lines.length; ++i) {
+        var line = lines[i]
+        var t = exact[String(line.time)]
+        if (t === undefined) {
+            var best = -1
+            var bestDiff = 121
+            for (var j = 0; j < trans.length; ++j) {
+                if (trans[j].time > line.time + 120) break
+                var d = Math.abs(trans[j].time - line.time)
+                if (d < bestDiff) { bestDiff = d; best = j }
+            }
+            if (best >= 0) t = trans[best].text
+        }
+        if (t !== undefined) line.trans = t
+    }
+    return lines
+}
+
+// 解析主歌词 + 翻译歌词，返回 [{ time, text, trans }]
+function parseLyrics(raw, transRaw) {
+    var lines = parseLrc(raw)
+    if (transRaw && lines.length > 0) mergeTranslation(lines, transRaw, lrcOffset(raw))
+    return lines
+}
+
+// 二分查找：返回最后一条 time <= posMs + leadMs 的下标（开场前返回 -1）
+function lyricIndexAt(lines, posMs, leadMs) {
+    if (!lines || lines.length === 0) return -1
+    var target = Number(posMs || 0) + Number(leadMs || 0)
+    var lo = 0
+    var hi = lines.length - 1
+    var idx = -1
+    while (lo <= hi) {
+        var mid = (lo + hi) >> 1
+        if (lines[mid].time <= target) { idx = mid; lo = mid + 1 }
+        else hi = mid - 1
+    }
+    return idx
 }

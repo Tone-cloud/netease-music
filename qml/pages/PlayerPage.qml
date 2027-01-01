@@ -33,7 +33,10 @@ Rectangle {
     property string prevLyric: ""
     property string currentLyric: ""
     property string nextLyric: ""
+    property string lyricTrans: ""
     property bool hasLyrics: false
+    property bool lyricActive: true       // false=开场前（歌词尚未到第一句时间）
+    property bool lyricLoading: false
     property bool liked: false
     property int commentCount: 0
     property bool repeatAll: false
@@ -52,6 +55,14 @@ Rectangle {
     readonly property string levelShort: cached ? Fmt.levelShort(downloadedLevel) : ""
     readonly property bool showSq: hasSong && (currentSong.sq === true || currentSong.hq === true)
     readonly property string songTitle: hasSong ? (currentSong.name || "未知歌曲") : "还未开始播放"
+    // 播放页背景：远程封面走 image://netease 缩略图（复用线程池下载与磁盘缓存，避免整张原图二次下载）
+    readonly property string coverBgSource: {
+        if (!hasSong || !currentSong.cover) return ""
+        var c = String(currentSong.cover)
+        if (c.indexOf("http://") === 0 || c.indexOf("https://") === 0)
+            return "image://netease/32/p/" + encodeURIComponent(c)
+        return c
+    }
     readonly property string songArtistLine: {
         if (!hasSong) return "从歌单或搜索中选择歌曲"
         var s = currentSong.artist || "未知歌手"
@@ -80,8 +91,8 @@ Rectangle {
     // ── 背景：封面暗化 + 渐变光效 ──
     Image {
         anchors.fill: parent
-        visible: playerPage.hasSong && !!playerPage.currentSong.cover
-        source: playerPage.hasSong && playerPage.currentSong.cover ? playerPage.currentSong.cover : ""
+        visible: playerPage.coverBgSource !== ""
+        source: playerPage.coverBgSource
         sourceSize.width: 16
         sourceSize.height: 16
         fillMode: Image.Stretch
@@ -356,7 +367,10 @@ Rectangle {
     }
 
     // ── 当前歌词 / 播放状态（单行，底部信息条）──
+    // · 有歌词：居中单行显示当前句，切换时轻微淡入；开场前显示首句但置灰（未高亮），避免误以为歌词不同步
+    // · 长句自动缩小字号（12 / 11 / 10px），尽量完整显示
     Text {
+        id: lyricLabel
         x: 12; y: 112
         width: playerPage.width - 24
         height: 15
@@ -366,19 +380,44 @@ Rectangle {
             if (playerPage.playState === "error" && playerPage.statusMessage !== "")
                 return playerPage.statusMessage
             if (playerPage.hasLyrics) return playerPage.currentLyric
+            if (playerPage.lyricLoading && (playerPage.playState === "playing" || playerPage.playState === "loading"))
+                return "歌词加载中…"
             if (playerPage.playState === "idle" && playerPage.hasSong)
                 return playerPage.cached ? "已下载，点击播放" : "未下载，下载后即可播放"
             return playerPage.statusMessage !== "" ? playerPage.statusMessage : "暂无歌词"
         }
-        color: playerPage.playState === "error" ? Theme.error
-               : (playerPage.hasLyrics ? Theme.cBright : (playerPage.hasSong ? Theme.cSub : Theme.cOff))
-        font.pixelSize: playerPage.hasLyrics ? 12 : Theme.fsSub
-        font.weight: playerPage.hasLyrics ? Font.DemiBold : Font.Normal
+        readonly property bool lyricMode: playerPage.hasLyrics && playerPage.playState !== "error"
+        readonly property bool activeLine: lyricMode && playerPage.lyricActive
+        color: !lyricMode
+               ? (playerPage.playState === "error" ? Theme.error
+                  : (playerPage.hasSong ? Theme.cSub : Theme.cOff))
+               : (activeLine ? Theme.cBright : Theme.cSub)
+        font.pixelSize: lyricMode
+                        ? (text.length > 30 ? 10 : (text.length > 23 ? 11 : 12))
+                        : Theme.fsSub
+        font.weight: activeLine ? Font.DemiBold : Font.Normal
         font.family: Theme.fontFamily
         font.hintingPreference: Theme.textHinting
         renderType: Theme.textRender
         elide: Text.ElideRight
         maximumLineCount: 1
+        opacity: 1.0
+
+        Connections {
+            target: playerPage
+            function onCurrentLyricChanged() { lyricFade.restart() }
+        }
+        SequentialAnimation {
+            id: lyricFade
+            NumberAnimation {
+                target: lyricLabel
+                property: "opacity"
+                from: 0.35
+                to: 1.0
+                duration: 160
+                easing.type: Easing.OutQuad
+            }
+        }
     }
 
     // ── 底部控制栏（无进度条）──

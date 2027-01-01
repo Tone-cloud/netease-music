@@ -18,6 +18,9 @@ Item {
 
     signal finished()
     signal errorOccurred(string message)
+    // 播放进度（约 250ms 一次）与时长（毫秒），用于歌词与界面按真实进度同步
+    signal positionChanged(real ms)
+    signal durationChanged(real ms)
 
     function toUrl(p) {
         var s = String(p || "")
@@ -83,6 +86,16 @@ Item {
         autoPlay: false
         progressBarEnabled: false
         onEndOfMedia: engine.finished()
+        onPositionChanged: {
+            var p = Number(vp.position)
+            if (!isFinite(p) || p < 0) p = 0
+            engine.positionChanged(Math.round(p * 1000))
+        }
+        onDurationChanged: {
+            var d = Number(vp.duration)
+            if (!isFinite(d) || d < 0) d = 0
+            engine.durationChanged(Math.round(d * 1000))
+        }
         onErrorOccurred: function(msg) {
             console.log("[FfmpegEngine] error:", msg)
             engine.errorOccurred(String(msg || "播放错误"))

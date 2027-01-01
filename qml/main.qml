@@ -45,6 +45,8 @@ Rectangle {
         function onSourceChanged() { root.handleSourceChanged() }
         function onFinished() { Qt.callLater(root.handleTrackFinished) }
         function onErrorOccurred(message) { root.handleFfmpegError(message) }
+        function onPositionChanged(ms) { if (root.usingFfmpeg) root.applyPlaybackPosition(ms) }
+        function onDurationChanged(ms) { if (root.usingFfmpeg && ms > 0) root.playDuration = ms }
     }
 
     // PenMods 媒体会话（系统下拉面板音乐控制区）：面板上的上一首 / 下一首走插件队列逻辑
@@ -116,7 +118,14 @@ Rectangle {
     property string prevLyricText: ""
     property string currentLyricText: ""
     property string nextLyricText: ""
+    property string currentLyricTrans: ""
+    property bool lyricLoading: false
     property int lyricToken: 0
+    property var lyricCache: ({})          // 已解析歌词缓存（key -> lines），切歌/回听不再等待网络
+    property var lyricCacheKeys: []
+    property string mediaLyricMain: ""
+    property string mediaLyricTrans: ""
+    property bool mediaLyricSent: false
     readonly property real playProgress: playDuration > 0
                                             ? Math.max(0, Math.min(1, playPosition / playDuration)) : 0
 
@@ -358,6 +367,9 @@ Rectangle {
                     currentLyric: root.currentLyricText
                     nextLyric: root.nextLyricText
                     hasLyrics: root.lyricLines.length > 0
+                    lyricActive: root.lyricIndex >= 0
+                    lyricLoading: root.lyricLoading
+                    lyricTrans: root.lyricIndex >= 0 ? root.currentLyricTrans : ""
                     liked: root.isSongLiked(root.currentSong)
                     commentCount: root.currentCommentCount
                     repeatAll: root.repeatAll
@@ -740,8 +752,7 @@ Rectangle {
             ok = player.seekTo(Math.round(ms))
         }
         if (ok) {
-            root.playPosition = ms
-            root.updateLyricAt(ms)
+            root.applyPlaybackPosition(ms)
             root.syncMediaSession()
         } else {
             root.showToast("当前系统播放器暂不支持拖动进度")
@@ -825,9 +836,9 @@ Rectangle {
             root.showToast("请先下载歌曲")
             return
         }
-        loadLyrics(currentSong)
         root.playPosition = 0
         root.playDuration = 0
+        loadLyrics(currentSong)
         root.playState = "loading"
         root.playStatus = "正在打开歌曲..."
         if (root.usingFfmpeg) {
@@ -985,10 +996,12 @@ Rectangle {
     function syncMediaSession() {
         if (!root.hasMediaSession()) return
         if (!root.usingFfmpeg) return
+        var begun = false
         if (!root.mediaSessionOwned) {
             if (!root.currentSong || root.playState === "idle" || root.playState === "error") return
             if (mediaSession.begin("com.netease.music") === false) return
             root.mediaSessionOwned = true
+            begun = true
         }
         var song = root.currentSong
         if (song) {
@@ -1000,13 +1013,36 @@ Rectangle {
             else if (song.duration) mediaSession.duration = Math.round(song.duration)
             mediaSession.position = Math.round(root.playPosition || 0)
             if (typeof mediaSession.setLyrics === "function")
-                mediaSession.setLyrics(root.currentLyric || "", "")
+                root.syncMediaLyric(begun)
         }
         mediaSession.playState = root.playState === "playing" ? 1
                                 : (root.playState === "paused" ? 2 : 0)
     }
 
+    // 把当前歌词行（及翻译）同步到媒体会话（下拉控制面板显示歌词）；内容不变时不重复下发
+    function syncMediaLyric(force) {
+        if (!root.hasMediaSession()) return
+        if (!root.usingFfmpeg || !root.mediaSessionOwned) return
+        if (typeof mediaSession.setLyrics !== "function") return
+        var main = ""
+        var trans = ""
+        if (root.lyricLines.length > 0) {
+            // 开场前（尚未到第一句时间）面板先展示第一句，避免空白
+            main = root.currentLyricText || ""
+            trans = root.lyricIndex >= 0 ? (root.currentLyricTrans || "") : ""
+        }
+        if (!force && root.mediaLyricSent && main === root.mediaLyricMain && trans === root.mediaLyricTrans)
+            return
+        root.mediaLyricSent = true
+        root.mediaLyricMain = main
+        root.mediaLyricTrans = trans
+        mediaSession.setLyrics(main, trans)
+    }
+
     function endMediaSession() {
+        root.mediaLyricSent = false
+        root.mediaLyricMain = ""
+        root.mediaLyricTrans = ""
         if (!root.hasMediaSession()) return
         if (!root.mediaSessionOwned) return
         root.mediaSessionOwned = false
@@ -1024,6 +1060,9 @@ Rectangle {
 
     function handleMediaSessionRevoked() {
         root.mediaSessionOwned = false
+        root.mediaLyricSent = false
+        root.mediaLyricMain = ""
+        root.mediaLyricTrans = ""
         if (root.usingFfmpeg) player.stop()
         root.playState = "idle"
         root.playStatus = "已停止"
@@ -1099,107 +1138,170 @@ Rectangle {
     function pollPlayback() {
         if (!root.currentSong) return
         var st = player.hostPlayState()
+        var stateChanged = false
         if (st === 0 && root.playState === "paused") {
             root.playState = "playing"
             root.playStatus = "正在播放"
+            stateChanged = true
         } else if (st === 1 && root.playState === "playing") {
             root.playState = "paused"
             root.playStatus = "已暂停"
+            stateChanged = true
         }
         if (st === 0 || st === 1) {
             var pos = player.positionMs()
             var dur = player.durationMs()
-            if (pos >= 0) root.playPosition = pos
             if (dur > 0) root.playDuration = dur
-            root.updateLyricAt(pos)
+            if (pos >= 0) root.applyPlaybackPosition(pos)
         }
-        if (root.usingFfmpeg) root.syncMediaSession()
+        // 仅状态变化时同步媒体会话（进度由宿主自动推进，歌词由 syncMediaLyric 按变化下发）
+        if (stateChanged && root.usingFfmpeg) root.syncMediaSession()
+    }
+
+    // 播放进度更新（内嵌引擎 positionChanged 约 250ms 一次；系统播放器由 pollPlayback 驱动）
+    function applyPlaybackPosition(ms) {
+        var v = Number(ms)
+        if (!(v >= 0)) return
+        root.playPosition = v
+        root.updateLyricAt(v)
     }
 
     // ── 歌词 ──
-    function loadLyrics(song) {
-        root.lyricToken += 1
-        var token = root.lyricToken
+    function lyricCacheKeyFor(song) {
+        if (!song) return ""
+        if (song.isLocal) return "local:" + String(song.localPath || song.path || "")
+        var id = (song.id !== undefined && song.id !== null) ? String(song.id) : ""
+        if (id !== "") return "id:" + id
+        return "name:" + String(song.name || "").trim().toLowerCase()
+    }
+
+    function cacheLyrics(key, lines) {
+        if (key === "" || !lines || lines.length === 0) return
+        if (!root.lyricCache[key]) root.lyricCacheKeys.push(key)
+        root.lyricCache[key] = lines
+        while (root.lyricCacheKeys.length > 60) {
+            var old = root.lyricCacheKeys.shift()
+            delete root.lyricCache[old]
+        }
+    }
+
+    // 清空当前歌词展示（切歌 / 停止时），并同步清掉控制面板的歌词行
+    function resetLyrics() {
         root.lyricLines = []
         root.lyricIndex = -1
         root.prevLyricText = ""
         root.currentLyricText = ""
         root.nextLyricText = ""
+        root.currentLyricTrans = ""
+        root.mediaLyricSent = false
+        root.syncMediaLyric(false)
+    }
+
+    function loadLyrics(song) {
+        root.lyricToken += 1
+        var token = root.lyricToken
+        root.lyricLoading = false
+        root.resetLyrics()
         if (!song) return
-        var lrcPath = song.lrcPath || song.localLrcPath || ""
-        if ((!lrcPath || lrcPath === "") && song.localPath)
-            lrcPath = String(song.localPath).replace(/\.[^.\/\\]+$/, ".lrc")
-        if (lrcPath && lrcPath !== "") {
-            ApiClient.lyricFile(lrcPath, function(d) {
-                if (token !== root.lyricToken) return
-                if (d && d.code === 200 && d.lyric && d.lyric.length > 0) {
-                    root.applyLyrics(d.lyric)
-                } else if (song.id !== undefined && song.id !== null && !song.isLocal) {
-                    root.fetchOnlineLyrics(song, token)
-                }
-            }, function(e) {
-                if (token !== root.lyricToken) return
-                if (song.id !== undefined && song.id !== null && !song.isLocal)
-                    root.fetchOnlineLyrics(song, token)
-            })
-        } else if (song.id !== undefined && song.id !== null && !song.isLocal) {
-            root.fetchOnlineLyrics(song, token)
+        var key = root.lyricCacheKeyFor(song)
+        if (key !== "" && root.lyricCache[key] && root.lyricCache[key].length > 0) {
+            // 已解析过的歌词直接命中内存缓存（切歌 / 重播零等待）
+            root.applyLyricLines(root.lyricCache[key])
+            return
+        }
+        // 本地 .lrc 候选路径（歌曲自带字段 + 下载目录同目录同名 .lrc）
+        var paths = []
+        var rawPaths = [song.lrcPath, song.localLrcPath,
+            song.localPath ? String(song.localPath).replace(/\.[^.\/\\]+$/, ".lrc") : ""]
+        for (var i = 0; i < rawPaths.length; ++i) {
+            var p = String(rawPaths[i] || "")
+            if (p !== "" && paths.indexOf(p) < 0) paths.push(p)
+        }
+        var canOnline = song.id !== undefined && song.id !== null && !song.isLocal
+        if (paths.length > 0) {
+            root.lyricLoading = true
+            root.tryLocalLyric(song, token, key, paths, 0, canOnline)
+        } else if (canOnline) {
+            root.fetchOnlineLyrics(song, token, key)
         }
     }
 
-    function fetchOnlineLyrics(song, token) {
+    function tryLocalLyric(song, token, key, paths, idx, canOnline) {
+        if (token !== root.lyricToken) return
+        if (idx >= paths.length) {
+            if (canOnline) root.fetchOnlineLyrics(song, token, key)
+            else root.lyricLoading = false
+            return
+        }
+        ApiClient.lyricFile(paths[idx], function(d) {
+            if (token !== root.lyricToken) return
+            var lines = (d && d.code === 200 && d.lyric) ? Fmt.parseLrc(d.lyric) : []
+            if (lines.length > 0) {
+                root.lyricLoading = false
+                root.cacheLyrics(key, lines)
+                root.applyLyricLines(lines)
+            } else {
+                // 本地歌词缺失 / 只有制作信息行：继续找下一个候选或回退在线歌词
+                root.tryLocalLyric(song, token, key, paths, idx + 1, canOnline)
+            }
+        }, function(e) {
+            if (token !== root.lyricToken) return
+            root.tryLocalLyric(song, token, key, paths, idx + 1, canOnline)
+        })
+    }
+
+    function fetchOnlineLyrics(song, token, key) {
+        root.lyricLoading = true
         ApiClient.lyric(song.id, function(d) {
             if (token !== root.lyricToken) return
-            if (d && d.lrc && d.lrc.lyric) root.applyLyrics(d.lrc.lyric)
-        }, function(e) {})
-    }
-
-    function applyLyrics(raw) {
-        var out = []
-        var lines = String(raw || "").split("\n")
-        for (var i = 0; i < lines.length; i++) {
-            var line = lines[i].trim()
-            if (line.length === 0) continue
-            var m = line.match(/^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\](.*)$/)
-            if (!m) continue
-            var text = m[4].trim()
-            if (text.length === 0) continue
-            // 过滤“作词 / 作曲 / 编曲”等制作信息行，播放页不展示
-            if (Fmt.isLyricMeta(text)) continue
-            var ms = 0
-            if (m[3]) {
-                ms = parseInt(m[3], 10)
-                if (m[3].length === 1) ms *= 100
-                else if (m[3].length === 2) ms *= 10
+            root.lyricLoading = false
+            var raw = (d && d.lrc && d.lrc.lyric) ? d.lrc.lyric : ""
+            var transRaw = (d && d.tlyric && d.tlyric.lyric) ? d.tlyric.lyric : ""
+            var lines = raw !== "" ? Fmt.parseLyrics(raw, transRaw) : []
+            if (lines.length > 0) {
+                root.cacheLyrics(key, lines)
+                root.applyLyricLines(lines)
             }
-            var t = (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) * 1000 + ms
-            out.push({ time: t, text: text })
-        }
-        out.sort(function(a, b) { return a.time - b.time })
-        root.lyricLines = out
-        root.lyricIndex = -1
-        if (out.length > 0) root.updateLyricAt(root.playPosition)
+        }, function(e) {
+            if (token !== root.lyricToken) return
+            root.lyricLoading = false
+        })
     }
 
+    function applyLyricLines(lines) {
+        root.lyricLines = lines || []
+        root.lyricIndex = -1
+        root.prevLyricText = ""
+        root.currentLyricText = ""
+        root.nextLyricText = ""
+        root.currentLyricTrans = ""
+        if (root.lyricLines.length > 0) {
+            root.updateLyricAt(root.playPosition)
+        } else {
+            root.syncMediaLyric(false)
+        }
+    }
+
+    // 按播放进度定位当前歌词：二分查找，仅在结果变化时更新属性（避免高频轮询引起无效重绘）
     function updateLyricAt(pos) {
         var lines = root.lyricLines
         var n = lines.length
         if (n === 0) return
-        // 歌词按时间升序：二分找最后一条 time <= pos + 150，避免每次轮询线性扫描
-        var target = pos + 150
-        var lo = 0
-        var hi = n - 1
-        var idx = -1
-        while (lo <= hi) {
-            var mid = (lo + hi) >> 1
-            if (lines[mid].time <= target) { idx = mid; lo = mid + 1 }
-            else hi = mid - 1
-        }
-        root.lyricIndex = idx
+        var idx = Fmt.lyricIndexAt(lines, pos, 120)
         var cur = idx < 0 ? 0 : idx
-        root.prevLyricText = cur > 0 ? lines[cur - 1].text : ""
-        root.currentLyricText = lines[cur].text
-        root.nextLyricText = cur + 1 < n ? lines[cur + 1].text : ""
+        var prevText = idx > 0 ? lines[idx - 1].text : ""
+        var curText = lines[cur].text
+        var nextText = cur + 1 < n ? lines[cur + 1].text : ""
+        var transText = idx >= 0 ? (lines[cur].trans || "") : ""
+        if (root.lyricIndex === idx && root.prevLyricText === prevText
+                && root.currentLyricText === curText && root.nextLyricText === nextText
+                && root.currentLyricTrans === transText) return
+        root.lyricIndex = idx
+        root.prevLyricText = prevText
+        root.currentLyricText = curText
+        root.nextLyricText = nextText
+        root.currentLyricTrans = transText
+        root.syncMediaLyric(false)
     }
 
     // ── 下载 ──
