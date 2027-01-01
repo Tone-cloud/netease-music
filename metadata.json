@@ -3,7 +3,7 @@
     "name": "网易云音乐",
     "version": "2.0.0",
     "author": "Tone-cloud",
-    "description": "有道词典笔 2 代（320×170 / PenMods）网易云音乐插件：深色 + 网易云红界面，扫码与短信登录、推荐与排行榜、搜索、评论、滚动歌词、进度拖动、定时关机、音质下载与本地音乐；内嵌 FFmpeg 播放引擎并与系统下拉面板歌词联动。",
+    "description": "有道词典笔 2 代（320×170）网易云音乐插件：深色 + 网易云红界面，支持扫码 / 短信登录、每日推荐与排行榜、搜索、评论、滚动歌词、进度拖动、定时关机、多档音质下载与本地音乐，播放状态与歌词同步到系统下拉面板。",
     "icon": "file:///userdisk/PenMods/plugins/com.netease.music/icon.png",
     "main_qml": "qml/main.qml",
     "main_so": "libnetease_player.so"
