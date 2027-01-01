@@ -22,6 +22,13 @@ bool fileNonEmpty(const QString &path) {
     return fi.exists() && fi.size() > 0;
 }
 
+// 音质仅接受网易云播放地址接口支持的 3 档，其余回退标准音质
+QString normalizeLevel(const QString &level) {
+    if (level == QLatin1String("higher") || level == QLatin1String("exhigh"))
+        return level;
+    return QStringLiteral("standard");
+}
+
 } // namespace
 
 NeteaseDownloads::NeteaseDownloads(NeteaseWeapi *weapi, QObject *parent)
@@ -82,6 +89,7 @@ QJsonObject NeteaseDownloads::batchStatusJson() const {
     s.insert(QStringLiteral("currentTotal"), static_cast<double>(m_batch.currentTotal));
     s.insert(QStringLiteral("finished"), m_batch.finished);
     s.insert(QStringLiteral("cancelled"), m_batch.cancelled);
+    s.insert(QStringLiteral("level"), m_batch.level);
     QJsonObject out;
     out.insert(QStringLiteral("code"), 200);
     out.insert(QStringLiteral("status"), s);
@@ -92,8 +100,10 @@ QJsonObject NeteaseDownloads::batchStatusJson() const {
 
 void NeteaseDownloads::downloadSong(qint64 id, const QString &name, const QString &artist,
                                     const QString &folder, int trackIndex,
-                                    bool includeLrc, Done done, Failed failed) {
+                                    bool includeLrc, const QString &level,
+                                    Done done, Failed failed) {
     if (m_shuttingDown) return;
+    const QString songLevel = normalizeLevel(level);
 
     QString targetDir = netease::musicDir();
     const QString safeFolder = netease::local::sanitizeFilename(folder);
@@ -122,6 +132,7 @@ void NeteaseDownloads::downloadSong(qint64 id, const QString &name, const QStrin
             r.insert(QStringLiteral("path"), dlFile);
             r.insert(QStringLiteral("lrcPath"), lrcFile);
             r.insert(QStringLiteral("lrc"), lrcOk);
+            r.insert(QStringLiteral("level"), songLevel);
             r.insert(QStringLiteral("msg"), QStringLiteral("已存在"));
             if (done) done(r, true);
         };
@@ -139,12 +150,12 @@ void NeteaseDownloads::downloadSong(qint64 id, const QString &name, const QStrin
 
     QJsonObject body;
     body.insert(QStringLiteral("ids"), QStringLiteral("[") + QString::number(id) + QStringLiteral("]"));
-    body.insert(QStringLiteral("level"), QStringLiteral("standard"));
+    body.insert(QStringLiteral("level"), songLevel);
     body.insert(QStringLiteral("encodeType"), QStringLiteral("mp3"));
 
     m_weapi->weapiPost(QStringLiteral("/weapi/song/enhance/player/url/v1"), body,
                        [this, id, name, artist, dlFile, lrcFile, trackIndex, includeLrc,
-                        done, failed](const QJsonObject &data, const QString &err) {
+                        songLevel, done, failed](const QJsonObject &data, const QString &err) {
         if (m_shuttingDown) return;
         if (!err.isEmpty()) {
             if (failed) failed(err);
@@ -163,7 +174,7 @@ void NeteaseDownloads::downloadSong(qint64 id, const QString &name, const QStrin
 
         downloadUrl(songUrl, dlFile, QStringLiteral("download"),
                     [this, id, name, artist, dlFile, lrcFile, trackIndex, includeLrc,
-                     done, failed](bool ok, const QString &dlErr) {
+                     songLevel, done, failed](bool ok, const QString &dlErr) {
             if (m_shuttingDown) return;
             if (!ok) {
                 if (failed) failed(QStringLiteral("下载失败: ") + dlErr);
@@ -180,6 +191,7 @@ void NeteaseDownloads::downloadSong(qint64 id, const QString &name, const QStrin
                 r.insert(QStringLiteral("name"), name);
                 r.insert(QStringLiteral("artist"), artist);
                 r.insert(QStringLiteral("lrc"), lrcOk);
+                r.insert(QStringLiteral("level"), songLevel);
                 if (done) done(r, false);
             };
             if (includeLrc) {
@@ -301,6 +313,7 @@ void NeteaseDownloads::startBatch(const QVector<Task> &tasks) {
     m_batch.running = true;
     m_batch.total = tasks.size();
     m_batch.currentName = tasks.at(0).name;
+    m_batch.level = normalizeLevel(tasks.at(0).level);
     QTimer::singleShot(0, this, &NeteaseDownloads::runNextBatch);
 }
 
@@ -326,7 +339,7 @@ void NeteaseDownloads::runNextBatch() {
         QTimer::singleShot(0, this, &NeteaseDownloads::runNextBatch);
     };
 
-    downloadSong(task.id, task.name, task.artist, task.folder, idx + 1, true,
+    downloadSong(task.id, task.name, task.artist, task.folder, idx + 1, true, task.level,
                  [this, next](const QJsonObject &, bool existed) {
                      if (m_shuttingDown) return;
                      if (existed) ++m_batch.skipped;

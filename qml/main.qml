@@ -273,6 +273,7 @@ Rectangle {
                     onPlayAll: function(songs) { root.playAll(songs) }
                     onToastMessage: function(msg) { root.showToast(msg) }
                     onBatchFinished: root.loadDownloadedIds()
+                    onDownloadRequested: root.requestBatchDownload()
                     onLoaded: function(item) { if (root.playlistId) item.load(root.playlistId) }
                 }
             }
@@ -306,7 +307,6 @@ Rectangle {
                     currentIndex: root.currentIndex
                     playState: root.playState
                     statusMessage: root.playStatus
-                    positionMs: root.playPosition
                     durationMs: root.playDuration
                     prevLyric: root.prevLyricText
                     currentLyric: root.currentLyricText
@@ -331,9 +331,8 @@ Rectangle {
                         root.repeatAll = !root.repeatAll
                         root.showToast(root.repeatAll ? "列表循环" : "顺序播放")
                     }
-                    onDownloadRequested: function(song, withLyrics) { root.downloadSong(song, withLyrics) }
+                    onDownloadRequested: function(song, withLyrics) { root.requestSongDownload(song, withLyrics) }
                     onQueueClicked: root.queueVisible = true
-                    onSeekRequested: function(ms) { root.seekTo(ms) }
                 }
             }
         }
@@ -443,7 +442,14 @@ Rectangle {
             root.queueVisible = false
             root.playIndex(index)
         }
-        onDownloadClicked: function(song) { root.downloadSong(song, true) }
+        onDownloadClicked: function(song) { root.requestSongDownload(song, true) }
+    }
+
+    // ── 下载音质选择弹层（批量 / 单曲共用）──
+    QualitySheet {
+        id: qualitySheet
+        onSelected: function(level) { root.onQualitySelected(level) }
+        onCancelled: root.qualityMode = ""
     }
 
     // ── 启动后端 ──
@@ -966,19 +972,75 @@ Rectangle {
     }
 
     // ── 下载 ──
-    function downloadSong(song, includeLyrics) {
+    property string qualityMode: ""          // "" | "batch" | "song"
+    property var pendingDownloadSong: null
+    property bool pendingDownloadLyrics: true
+    property string lastDownloadQuality: "standard"
+
+    function qualityLabel(level) {
+        if (level === "exhigh") return "极高 320k"
+        if (level === "higher") return "较高 192k"
+        return "标准 128k"
+    }
+
+    function normalizeQuality(level) {
+        return (level === "higher" || level === "exhigh") ? level : "standard"
+    }
+
+    function requestBatchDownload() {
+        if (!playlistLoader.item) return
+        qualityMode = "batch"
+        pendingDownloadSong = null
+        qualitySheet.title = "选择下载音质"
+        qualitySheet.subtitle = playlistLoader.item.playlistName || ""
+        qualitySheet.open(lastDownloadQuality)
+    }
+
+    function requestSongDownload(song, withLyrics) {
         if (!song) return
         if (root.isLocalSong(song)) {
             root.showToast("本地歌曲无需下载")
             return
         }
+        qualityMode = "song"
+        pendingDownloadSong = song
+        pendingDownloadLyrics = withLyrics !== false
+        qualitySheet.title = "选择下载音质"
+        qualitySheet.subtitle = song.name || ""
+        qualitySheet.open(lastDownloadQuality)
+    }
+
+    function onQualitySelected(level) {
+        var q = root.normalizeQuality(level)
+        root.lastDownloadQuality = q
+        if (qualitySheet.visible) qualitySheet.close()
+        var mode = root.qualityMode
+        root.qualityMode = ""
+        if (mode === "batch") {
+            if (playlistLoader.item && typeof playlistLoader.item.startBatchDownload === "function")
+                playlistLoader.item.startBatchDownload(q)
+        } else if (mode === "song") {
+            var song = root.pendingDownloadSong
+            root.pendingDownloadSong = null
+            root.downloadSong(song, root.pendingDownloadLyrics, q)
+        }
+    }
+
+    function downloadSong(song, includeLyrics, quality) {
+        if (!song) return
+        if (root.isLocalSong(song)) {
+            root.showToast("本地歌曲无需下载")
+            return
+        }
+        var q = root.normalizeQuality(quality)
+        root.lastDownloadQuality = q
         transferBusy = true
         transferProgress = 0
         transferLabel = "下载"
         transferFileName = song.name || ""
         localDownloading = true
         transferStatusTimer.restart()
-        ApiClient.download(song.id, song.name, song.artist, true, function(d) {
+        ApiClient.download(song.id, song.name, song.artist, true, q, function(d) {
             transferBusy = false
             transferProgress = 1
             transferLabel = "下载完成"
@@ -1028,7 +1090,7 @@ Rectangle {
             transferStatusTimer.stop()
             showToast("下载错误: " + e)
         })
-        showToast("开始下载：" + song.name + "（含歌词）")
+        showToast("开始下载：" + song.name + "（" + root.qualityLabel(q) + "，含歌词）")
     }
 
     function pollTransferStatus() {
@@ -1106,8 +1168,10 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideRight
             color: "white"
-            font.pixelSize: Theme.fontTiny
+            font.pixelSize: Theme.fsCap
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
+            renderType: Theme.textRender
         }
     }
     Timer { id: toastTimer; interval: 2000; onTriggered: toast.visible = false }

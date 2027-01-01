@@ -51,6 +51,7 @@ Rectangle {
         font.pixelSize: Theme.fsBody
         font.weight: Font.Medium
         font.family: Theme.fontFamily
+        font.hintingPreference: Theme.textHinting
         renderType: Theme.textRender
         elide: Text.ElideRight
         maximumLineCount: 1
@@ -62,6 +63,7 @@ Rectangle {
         color: Theme.cSub
         font.pixelSize: Theme.fsCap
         font.family: Theme.fontFamily
+        font.hintingPreference: Theme.textHinting
         renderType: Theme.textRender
         elide: Text.ElideRight
         maximumLineCount: 1
@@ -75,6 +77,7 @@ Rectangle {
         font.pixelSize: Theme.fsBody
         font.weight: Font.DemiBold
         font.family: Theme.fontFamily
+        font.hintingPreference: Theme.textHinting
         renderType: Theme.textRender
     }
 

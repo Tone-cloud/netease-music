@@ -287,6 +287,7 @@ Rectangle {
             color: Theme.cSub
             font.pixelSize: Theme.fsBody
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
     }
@@ -342,6 +343,7 @@ Rectangle {
                     font.pixelSize: Theme.fsBody
                     font.weight: Font.Medium
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -354,6 +356,7 @@ Rectangle {
                     color: Theme.cOff
                     font.pixelSize: Theme.fsCap
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -389,6 +392,7 @@ Rectangle {
                     font.pixelSize: Theme.fsBody
                     font.weight: Font.Medium
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -402,6 +406,7 @@ Rectangle {
                     color: Theme.cOff
                     font.pixelSize: Theme.fsCap
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -489,6 +494,7 @@ Rectangle {
                     font.pixelSize: Theme.fsHead
                     font.weight: Font.DemiBold
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
                 Text {
@@ -500,6 +506,7 @@ Rectangle {
                     color: Theme.cSub
                     font.pixelSize: Theme.fsSub
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -520,6 +527,7 @@ Rectangle {
                             color: Theme.cText
                             font.pixelSize: Theme.fsBody
                             font.family: Theme.fontFamily
+                            font.hintingPreference: Theme.textHinting
                             renderType: Theme.textRender
                         }
                         MouseArea {
@@ -539,6 +547,7 @@ Rectangle {
                             font.pixelSize: Theme.fsBody
                             font.weight: Font.Medium
                             font.family: Theme.fontFamily
+                            font.hintingPreference: Theme.textHinting
                             renderType: Theme.textRender
                         }
                         MouseArea {

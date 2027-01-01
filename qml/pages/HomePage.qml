@@ -1,8 +1,10 @@
-import QtQuick 2.12
+import QtQuick 2.15
 import "../components"
 import "../components/Format.js" as Fmt
+import "../components/ImageUrl.js" as ImageUrl
 
-// 首页（推荐 / 发现）+ 场景电台分类子页。已移除底部播放条，内容区铺满 320×170。
+// 首页（推荐 / 发现）+ 场景电台分类子页。
+// Bili 风格紧凑顶栏（28px）、加大的「为你推荐」卡片，列表按需加载封面。
 Rectangle {
     id: homePage
     objectName: "home"
@@ -39,12 +41,15 @@ Rectangle {
     property string dayNumber: "1"
     property string monthWeek: "1月 · 周一"
 
+    // 分类列表滚动时暂停封面加载，停止后再恢复（参考 Bili 评论/详情页）
+    property bool categoryImagesActive: true
+
     readonly property bool hasSong: currentSong !== null && currentSong !== undefined
     readonly property var sceneList: [
-        { cat: "学习", t: "学习", s: "专注轻音乐", i: "book",       a: "#2E6494", b: "#18293F", ic: "#9ACBF2" },
-        { cat: "夜晚", t: "助眠", s: "雨声白噪音", i: "moon",       a: "#44368A", b: "#211C45", ic: "#C2B3F5" },
-        { cat: "驾车", t: "通勤", s: "每日热歌",   i: "headphones", a: "#BE6038", b: "#3E2419", ic: "#FFC094" },
-        { cat: "运动", t: "运动", s: "燃脂节拍",   i: "dumbbell",   a: "#B23540", b: "#3D181D", ic: "#FFA3AA" }
+        { cat: "学习", t: "学习", s: "专注轻音乐", i: "book-open",   a: "#2E6494", b: "#18293F", ic: "#9ACBF2" },
+        { cat: "夜晚", t: "助眠", s: "雨声白噪音", i: "moon",        a: "#44368A", b: "#211C45", ic: "#C2B3F5" },
+        { cat: "驾车", t: "通勤", s: "每日热歌",   i: "headphones",  a: "#BE6038", b: "#3E2419", ic: "#FFC094" },
+        { cat: "运动", t: "运动", s: "燃脂节拍",   i: "dumbbell",    a: "#B23540", b: "#3D181D", ic: "#FFA3AA" }
     ]
     readonly property var cardColors: [
         ["#31699A", "#1B2E47"], ["#BE6038", "#3E2419"], ["#43825A", "#1D3D28"], ["#414694", "#1E2049"]
@@ -172,6 +177,22 @@ Rectangle {
 
     property bool subPage: homePage.categoryCat !== ""
 
+    Timer {
+        id: categoryImageResumeTimer
+        interval: 130
+        repeat: false
+        onTriggered: homePage.categoryImagesActive = true
+    }
+
+    function deferCategoryImages() {
+        categoryImageResumeTimer.stop()
+        homePage.categoryImagesActive = false
+    }
+
+    function resumeCategoryImagesSoon() {
+        categoryImageResumeTimer.restart()
+    }
+
     // 背景
     Image {
         anchors.fill: parent
@@ -187,19 +208,19 @@ Rectangle {
     Item {
         id: topBar
         width: 320
-        height: 32
+        height: Theme.titleBarHeight
         visible: !homePage.subPage
         z: 5
 
         Rectangle {
             id: exitBtn
-            x: 8; y: 3; width: 50; height: 26; radius: 13
-            color: exitMouse.pressed ? Theme.cSurface2 : Theme.cSurface
-            border.width: 1; border.color: Theme.cBorder
+            x: 6; y: 2; width: 46; height: 24; radius: 12
+            color: exitMouse.pressed ? Theme.border : Theme.bgSecondary
+            border.width: 1; border.color: Theme.border
             Row {
                 anchors.centerIn: parent
                 spacing: 3
-                AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "log-out"; color: Theme.cRedSoft }
+                AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 11; name: "log-out"; color: Theme.cRedSoft }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "退出"
@@ -207,28 +228,29 @@ Rectangle {
                     font.pixelSize: Theme.fsSub
                     font.weight: Font.Medium
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
             }
             MouseArea {
                 id: exitMouse
                 anchors.fill: parent
-                anchors.margins: -2
+                anchors.margins: -3
                 onClicked: homePage.exitClicked()
             }
         }
 
         Rectangle {
-            x: 96; y: 3; width: 128; height: 26; radius: 13
-            color: "#0F121B"
-            border.width: 1; border.color: Theme.cBorder
+            x: 97; y: 2; width: 126; height: 24; radius: 12
+            color: "#111218"
+            border.width: 1; border.color: Theme.border
             Row {
                 x: 2; y: 1
                 spacing: 1
                 Repeater {
                     model: ["推荐", "发现", "我的"]
                     Rectangle {
-                        width: 41; height: 24; radius: 12
+                        width: 40; height: 22; radius: 11
                         color: homePage.tabIndex === index ? Theme.cRedTint : "transparent"
                         border.width: homePage.tabIndex === index ? 1 : 0
                         border.color: Theme.cRedLine
@@ -236,9 +258,10 @@ Rectangle {
                             anchors.centerIn: parent
                             text: modelData
                             color: homePage.tabIndex === index ? Theme.cRedSoft : Theme.cSub
-                            font.pixelSize: Theme.fsBody
+                            font.pixelSize: Theme.fsSub
                             font.weight: homePage.tabIndex === index ? Font.Medium : Font.Normal
                             font.family: Theme.fontFamily
+                            font.hintingPreference: Theme.textHinting
                             renderType: Theme.textRender
                         }
                         MouseArea {
@@ -256,37 +279,37 @@ Rectangle {
         // 正在播放入口（有歌曲时才出现）
         Rectangle {
             visible: homePage.hasSong
-            x: 248; y: 3; width: 30; height: 26; radius: 13
-            color: npMouse.pressed ? Theme.cSurface2 : Theme.cSurface
+            x: 252; y: 2; width: 28; height: 24; radius: 12
+            color: npMouse.pressed ? Theme.border : Theme.bgSecondary
             border.width: 1
-            border.color: homePage.playState === "playing" ? Theme.cRedLine : Theme.cBorder
+            border.color: homePage.playState === "playing" ? Theme.cRedLine : Theme.border
             AppIcon {
                 anchors.centerIn: parent
-                size: 14
+                size: 13
                 name: "headphones"
                 color: homePage.playState === "playing" ? Theme.cRedSoft : Theme.cSub
             }
             MouseArea {
                 id: npMouse
                 anchors.fill: parent
-                anchors.margins: -2
+                anchors.margins: -4
                 onClicked: homePage.openPlayer()
             }
         }
 
         Rectangle {
             id: searchBtn
-            x: 282; y: 3; width: 30; height: 26; radius: 13
-            color: searchMouse.pressed ? Theme.cSurface2 : Theme.cSurface
-            border.width: 1; border.color: Theme.cBorder
+            x: 286; y: 2; width: 28; height: 24; radius: 12
+            color: searchMouse.pressed ? Theme.border : Theme.bgSecondary
+            border.width: 1; border.color: Theme.border
             AppIcon {
                 anchors.centerIn: parent
-                size: 14; name: "search"; color: Theme.cSub
+                size: 13; name: "search"; color: Theme.cSub
             }
             MouseArea {
                 id: searchMouse
                 anchors.fill: parent
-                anchors.margins: -2
+                anchors.margins: -4
                 onClicked: homePage.openSearch()
             }
         }
@@ -300,14 +323,14 @@ Rectangle {
         anchors.fill: parent
         visible: !homePage.subPage && homePage.tabIndex === 0
 
-        // Hero：每日推荐
+        // Hero：每日推荐（压缩到 46px）
         Rectangle {
             id: hero
-            x: 10; y: 36; width: 300; height: 52; radius: 14
+            x: 8; y: 31; width: 304; height: 46; radius: 12
             gradient: Gradient {
                 GradientStop { position: 0.0; color: "#331A1E" }
                 GradientStop { position: 0.55; color: "#1D1B27" }
-                GradientStop { position: 1.0; color: "#151925" }
+                GradientStop { position: 1.0; color: "#191B22" }
             }
             border.width: 1; border.color: "#472A2E"
 
@@ -317,52 +340,57 @@ Rectangle {
             }
 
             Text {
-                x: 13; y: 5
+                x: 12; y: 4
                 text: "DAILY MIX"
                 color: "#D08D86"
-                font.pixelSize: 8
-                font.letterSpacing: 1.4
+                font.pixelSize: 7
+                font.letterSpacing: 1.3
                 font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
             Text {
                 id: dayText
-                x: 12; y: 13
+                x: 11; y: 12
                 text: homePage.dayNumber
                 color: Theme.cBright
-                font.pixelSize: 26
+                font.pixelSize: 22
                 font.weight: Font.DemiBold
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
             Text {
                 anchors.left: dayText.right
                 anchors.leftMargin: 4
-                y: 32
+                y: 27
                 text: homePage.monthWeek
                 color: Theme.cSub
-                font.pixelSize: Theme.fsCap
+                font.pixelSize: Theme.fsMini
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
-            Rectangle { x: 112; y: 13; width: 1; height: 28; color: "#3F2A2E" }
+            Rectangle { x: 104; y: 12; width: 1; height: 22; color: "#3F2A2E" }
             Text {
-                x: 122; y: 11
+                x: 114; y: 8
                 text: "每日推荐"
                 color: Theme.cBright
                 font.pixelSize: Theme.fsHead
                 font.weight: Font.DemiBold
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
             Text {
-                x: 122; y: 29
-                width: 96
+                x: 114; y: 26
+                width: 100
                 text: "根据你的口味 · 30 首"
                 color: Theme.cSub
                 font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -370,12 +398,12 @@ Rectangle {
 
             // 私人 FM
             Rectangle {
-                x: 219; y: 11; width: 74; height: 32; radius: 16
+                x: 230; y: 8; width: 70; height: 30; radius: 15
                 color: "#2AE0453C"
             }
             Rectangle {
                 id: fmBtn
-                x: 222; y: 14; width: 68; height: 26; radius: 13
+                x: 232; y: 11; width: 66; height: 24; radius: 12
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: "#F25F55" }
@@ -384,15 +412,16 @@ Rectangle {
                 border.width: 1; border.color: "#66FFA69F"
                 Row {
                     anchors.centerIn: parent
-                    spacing: 3
-                    AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "radio"; color: "#FFFFFF" }
+                    spacing: 2
+                    AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 11; name: "radio"; color: "#FFFFFF" }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "私人FM"
                         color: "#FFFFFF"
-                        font.pixelSize: Theme.fsSub
+                        font.pixelSize: Theme.fsCap
                         font.weight: Font.Medium
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                 }
@@ -401,58 +430,63 @@ Rectangle {
                 MouseArea {
                     id: fmMouse
                     anchors.fill: parent
+                    anchors.margins: -2
                     onClicked: homePage.openPersonalFM()
                 }
             }
         }
 
         // 为你推荐
-        Rectangle { x: 12; y: 97; width: 3; height: 12; radius: 1.5; color: Theme.cRed }
+        Rectangle { x: 8; y: 82; width: 3; height: 11; radius: 1.5; color: Theme.cRed }
         Text {
-            x: 20; y: 94
+            x: 16; y: 79
             text: "为你推荐"
             color: Theme.cBright
             font.pixelSize: Theme.fsHead
             font.weight: Font.DemiBold
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: 12
-            y: 97
+            anchors.rightMargin: 8
+            y: 83
             text: "更多 ›"
             color: Theme.cSub
             font.pixelSize: Theme.fsSub
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
             MouseArea {
                 anchors.fill: parent
-                anchors.margins: -6
+                anchors.margins: -5
                 onClicked: homePage.openCategoryView("全部", "热门歌单")
             }
         }
 
         Row {
-            x: 10; y: 113
-            spacing: 6
+            x: 8; y: 98
+            spacing: 5
             Repeater {
                 model: homePage.cards
                 Item {
-                    width: 71; height: 55
+                    width: 72; height: 69
                     CoverArt {
-                        x: 13; y: 0; width: 44; height: 44; radius: 10
+                        x: 9; y: 0; width: 54; height: 54; radius: 12
                         source: modelData.cover || ""
                         fallbackA: modelData.a
                         fallbackB: modelData.b
                     }
                     Text {
-                        x: 0; y: 45; width: 71; height: 12
+                        x: 0; y: 56; width: 72; height: 13
                         horizontalAlignment: Text.AlignHCenter
                         text: modelData.name
                         color: modelData.placeholder ? Theme.cOff : Theme.cText
-                        font.pixelSize: Theme.fsSub
+                        font.pixelSize: Theme.fsBody
+                        font.weight: Font.Medium
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                         elide: Text.ElideRight
                         maximumLineCount: 1
@@ -475,35 +509,37 @@ Rectangle {
         anchors.fill: parent
         visible: !homePage.subPage && homePage.tabIndex === 1
 
-        Rectangle { x: 12; y: 37; width: 3; height: 12; radius: 1.5; color: Theme.cRed }
+        Rectangle { x: 8; y: 34; width: 3; height: 11; radius: 1.5; color: Theme.cRed }
         Text {
-            x: 20; y: 34
+            x: 16; y: 31
             text: "场景电台"
             color: Theme.cBright
             font.pixelSize: Theme.fsHead
             font.weight: Font.DemiBold
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: 12
-            y: 38
+            anchors.rightMargin: 10
+            y: 35
             text: "SCENE RADIO"
             color: Theme.cOff
             font.pixelSize: 8
-            font.letterSpacing: 1.2
+            font.letterSpacing: 1.1
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
 
         Row {
-            x: 10; y: 53
-            spacing: 6
+            x: 8; y: 49
+            spacing: 5
             Repeater {
                 model: homePage.sceneList
                 Rectangle {
-                    width: 71; height: 54; radius: 12
+                    width: 72; height: 54; radius: 11
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: modelData.a }
                         GradientStop { position: 1.0; color: modelData.b }
@@ -529,6 +565,7 @@ Rectangle {
                         font.pixelSize: Theme.fsBody
                         font.weight: Font.DemiBold
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                     Text {
@@ -537,6 +574,7 @@ Rectangle {
                         color: "#D9FFFFFF"
                         font.pixelSize: 8
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                     MouseArea {
@@ -549,28 +587,30 @@ Rectangle {
         }
 
         // 排行榜
-        Rectangle { x: 12; y: 116; width: 3; height: 12; radius: 1.5; color: Theme.cRed }
+        Rectangle { x: 8; y: 116; width: 3; height: 11; radius: 1.5; color: Theme.cRed }
         Text {
-            x: 20; y: 113
+            x: 16; y: 113
             text: "排行榜"
             color: Theme.cBright
             font.pixelSize: Theme.fsHead
             font.weight: Font.DemiBold
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: 12
+            anchors.rightMargin: 10
             y: 116
             text: "全部 ›"
             color: Theme.cSub
             font.pixelSize: Theme.fsSub
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
             MouseArea {
                 anchors.fill: parent
-                anchors.margins: -6
+                anchors.margins: -5
                 onClicked: homePage.openToplist()
             }
         }
@@ -578,7 +618,7 @@ Rectangle {
         Repeater {
             model: homePage.rankList
             Rectangle {
-                x: 10; y: 131 + index * 18; width: 300; height: 17; radius: 6
+                x: 8; y: 133 + index * 18; width: 304; height: 17; radius: 6
                 color: rankMouse.pressed ? Theme.cSurface2 : "transparent"
                 Text {
                     x: 2; y: 0; width: 18; height: 17
@@ -589,16 +629,18 @@ Rectangle {
                     font.pixelSize: Theme.fsBody
                     font.weight: Font.Bold
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
                 Text {
-                    x: 24; y: 0; width: 78; height: 17
+                    x: 24; y: 0; width: 80; height: 17
                     verticalAlignment: Text.AlignVCenter
                     text: modelData.name
                     color: Theme.cText
                     font.pixelSize: Theme.fsBody
                     font.weight: Font.Medium
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -611,6 +653,7 @@ Rectangle {
                     color: Theme.cOff
                     font.pixelSize: Theme.fsCap
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -627,12 +670,13 @@ Rectangle {
             }
         }
         Text {
-            x: 24; y: 134
+            x: 24; y: 137
             visible: homePage.rankList.length === 0
             text: homePage.loadingRank ? "正在加载榜单…" : "榜单加载失败，点击「全部」重试"
             color: Theme.cOff
             font.pixelSize: Theme.fsCap
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
     }
@@ -654,36 +698,49 @@ Rectangle {
             smooth: false
         }
 
+        // 紧凑顶栏（28px）
         Rectangle {
-            x: 8; y: 3; width: 28; height: 26; radius: 13
-            color: catBackMouse.pressed ? Theme.cSurface2 : Theme.cSurface
-            border.width: 1; border.color: Theme.cBorder
+            x: 4; y: 2; width: 30; height: 24; radius: 12
+            color: catBackMouse.pressed ? Theme.withAlpha(Theme.primary, 0.20) : Theme.bgSecondary
+            border.width: 1; border.color: catBackMouse.pressed ? Theme.primary : Theme.border
             AppIcon { anchors.centerIn: parent; size: 14; name: "chevron-left"; color: Theme.cText }
             MouseArea {
                 id: catBackMouse
                 anchors.fill: parent
-                anchors.margins: -2
+                anchors.margins: -4
                 onClicked: homePage.closeCategoryView()
             }
         }
         Text {
-            x: 44; y: 8
+            x: 42; y: 7
             text: homePage.categoryTitle + " · 精选歌单"
             color: Theme.cBright
-            font.pixelSize: Theme.fsHead
-            font.weight: Font.DemiBold
+            font.pixelSize: Theme.fsBody
+            font.weight: Font.Medium
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: 12
-            y: 11
+            anchors.rightMargin: 8
+            y: 8
             text: homePage.loadingCategory ? "加载中…" : (homePage.categoryList.length + " 个歌单")
             color: Theme.cOff
             font.pixelSize: Theme.fsCap
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
+        }
+        Rectangle {
+            x: 0; y: 29; width: parent.width; height: 1
+            color: Theme.withAlpha(Theme.cBorder, 0.6)
+        }
+
+        ListSkeleton {
+            visible: homePage.loadingCategory && homePage.categoryList.length === 0
+            x: 8; y: 35; width: parent.width - 16
+            variant: "song"; count: 3
         }
 
         ListView {
@@ -691,43 +748,56 @@ Rectangle {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.topMargin: 36
+            anchors.topMargin: 32
             anchors.bottom: parent.bottom
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
             anchors.bottomMargin: 2
             clip: true
+            visible: homePage.categoryList.length > 0
             model: homePage.categoryList
             spacing: 3
-            cacheBuffer: 180
+            cacheBuffer: 96
+            reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
+            onMovementStarted: homePage.deferCategoryImages()
+            onFlickStarted: homePage.deferCategoryImages()
+            onFlickEnded: homePage.resumeCategoryImagesSoon()
+            onMovementEnded: homePage.resumeCategoryImagesSoon()
 
             delegate: Rectangle {
-                x: 8; width: catList.width - 16; height: 46; radius: 10
-                color: catMouse.pressed ? Theme.cSurface2 : "#141824"
+                width: catList.width; height: 44; radius: 9
+                color: catMouse.pressed ? Theme.bgCardHover : Theme.bgSecondary
+                border.width: 1
+                border.color: Theme.withAlpha(Theme.border, 0.9)
 
                 CoverArt {
-                    x: 6; y: 6; width: 34; height: 34; radius: 8
+                    x: 7; y: 7; width: 30; height: 30; radius: 7
+                    active: homePage.categoryImagesActive
                     source: modelData.cover || ""
                     fallbackA: "#3B7BB8"; fallbackB: "#1B2A44"
                 }
                 Text {
-                    x: 48; y: 7; width: parent.width - 48 - 22
+                    x: 46; y: 5; width: parent.width - 46 - 20
                     text: modelData.name
-                    color: Theme.cBright
+                    color: Theme.cText
                     font.pixelSize: Theme.fsBody
                     font.weight: Font.Medium
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
                 }
                 Text {
-                    x: 48; y: 23; width: parent.width - 48 - 22
+                    x: 46; y: 22; width: parent.width - 46 - 20
                     text: (modelData.count > 0 ? homePage.formatCount(modelData.count) + " 播放" : "")
                           + (modelData.trackCount > 0 ? (modelData.count > 0 ? " · " : "") + modelData.trackCount + " 首" : "")
                           + (modelData.creator ? " · " + modelData.creator : "")
                     color: Theme.cOff
                     font.pixelSize: Theme.fsCap
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -735,7 +805,7 @@ Rectangle {
                 AppIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
-                    anchors.rightMargin: 8
+                    anchors.rightMargin: 7
                     size: 12; name: "chevron-right"; color: Theme.cOff
                 }
                 MouseArea {
@@ -747,7 +817,7 @@ Rectangle {
 
             footer: Item {
                 width: 1
-                height: (homePage.categoryList.length === 0 && !homePage.loadingCategory) ? 110 : 6
+                height: (homePage.categoryList.length === 0 && !homePage.loadingCategory) ? 110 : 4
                 Text {
                     anchors.centerIn: parent
                     visible: homePage.categoryList.length === 0 && !homePage.loadingCategory
@@ -755,6 +825,7 @@ Rectangle {
                     color: Theme.cOff
                     font.pixelSize: Theme.fsBody
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
             }

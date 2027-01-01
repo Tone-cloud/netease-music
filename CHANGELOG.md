@@ -1,3 +1,17 @@
+# 网易云音乐 3.2.0
+
+适配有道词典笔 2 代（320×170）的网易云音乐客户端。本次更新对齐 BiliPocket 的字体渲染、紧凑布局、图标体系与加载优化，并重做播放页、下载音质选择与播放队列。
+
+## 3.2.0 更新
+
+- **字体与 Bili 对齐**：确认字体族与 Bili 同为宿主 `qmlGlobal.fontFamily`；渲染统一为 `QtRendering + PreferNoHinting`（Bili 方案），全项目文本统一接入，解决小字号在深色底上笔画粗细不均的问题。
+- **Bili 风格紧凑布局**：顶栏统一压缩到 28px（返回 24px 高圆钮、操作胶囊同规格），标题、分区与列表间距同步收紧；首页 Hero 压至 46px，腾出的空间用于放大「为你推荐」（卡片 72×69、封面 54px）；搜索、歌单、评论、播放页、队列顶部全部对齐。
+- **复用 Bili 图标体系**：新增 `Icons.js`（Lucide 24 网格，保留 Bili 的缓存与实心变体，并补齐 radio / repeat / list / moon / headphones / dumbbell / folder / music 等路径，附 `Lucide-LICENSE.txt`）；`AppIcon` 改为调用 `Icons.source`，支持 `filled` 与十六进制颜色归一化。
+- **歌单与评论加载优化**：封面统一追加 `?param=WxH` 拉取缩略图（`ImageUrl.js`）；`CoverArt` 增加 `active` 按需开关，离屏时卸载 Canvas 与位图；列表滚动时暂停图片加载、停止 130ms 后恢复，仅视口附近加载；歌单与搜索列表启用 `reuseItems` 并收紧 `cacheBuffer` / displayMargin；歌单、分类、评论、搜索首帧用 `ListSkeleton` 骨架占位。
+- **播放页重做**：移除进度条、时间与拖动；内容区完整展示歌曲信息（歌名最多两行、歌手 · 专辑、时长、SQ、下载状态胶囊），底部保留当前歌词/状态一行与控制栏（循环 / 上一首 / 播放暂停 / 下一首 / 队列）。
+- **下载音质选择**：歌单批量下载、播放页与队列单曲下载都先弹出 `QualitySheet`（标准 128k / 较高 192k / 极高 320k，记住上次选择）；后端 `download` / `batchStart` 与 `NeteaseDownloads` 支持 `level` 参数（standard / higher / exhigh）；批量下载进度卡片与完成提示显示所选音质。
+- **播放队列重做**：Bili 风格卡片（圆角 14、28px 头部、图标关闭钮）；行内显示播放指示/序号与歌名，已下载显示绿色 `download-check` 勾标，未下载改为带 `download` 图标的「未下载」胶囊按钮（按压反馈，避开行点击区域）；空队列改为 inbox 图标空态。
+
 # 网易云音乐 3.1.0
 
 适配有道词典笔 2 代（320×170）的网易云音乐客户端。本次更新聚焦整体 UI 与交互打磨：更大的字号与控件、统一的清晰度渲染、更紧凑的歌单头部与更直观的下载反馈。

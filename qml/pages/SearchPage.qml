@@ -1,4 +1,4 @@
-import QtQuick 2.12
+import QtQuick 2.15
 import "../components"
 import "../components/Format.js" as Fmt
 import "../components/HotSearch.js" as HotSearch
@@ -37,9 +37,25 @@ Rectangle {
     property bool hotLoading: false
     property int searchToken: 0
     property string searchError: ""
+    property bool imagesActive: true
 
     readonly property var tabLabels: ["单曲", "歌单", "歌手", "专辑"]
     readonly property var tabTypes: [1, 1000, 100, 10]
+
+    function deferImages() {
+        imageResumeTimer.stop()
+        searchPage.imagesActive = false
+    }
+
+    function resumeImagesSoon() {
+        imageResumeTimer.restart()
+    }
+
+    Timer {
+        id: imageResumeTimer
+        interval: 130
+        onTriggered: searchPage.imagesActive = true
+    }
 
     Component.onCompleted: {
         loadHot()
@@ -113,6 +129,7 @@ Rectangle {
         searchPage.searching = true
         searchPage.searchError = ""
         searchPage.hasSearched = true
+        searchPage.imagesActive = true
         ApiClient.searchType(kw, searchPage.tabTypes[tab], 30, 0, function(d) {
             if (token !== searchPage.searchToken) return
             searchPage.searching = false
@@ -268,39 +285,42 @@ Rectangle {
         smooth: false
     }
 
-    // ── 顶栏 ──
+    // ── 顶栏（Bili 紧凑规格：28px）──
     Rectangle {
         id: backBtn
-        x: 8; y: 3; width: 28; height: 26; radius: 13
-        color: backMouse.pressed ? Theme.cSurface2 : Theme.cSurface
-        border.width: 1; border.color: Theme.cBorder
+        x: 4; y: 2; width: 30; height: 24; radius: 12
+        color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.20) : Theme.bgSecondary
+        border.width: 1; border.color: backMouse.pressed ? Theme.primary : Theme.border
+        scale: backMouse.pressed ? 0.93 : 1.0
+        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
         AppIcon { anchors.centerIn: parent; size: 14; name: "chevron-left"; color: Theme.cText }
         MouseArea {
             id: backMouse
             anchors.fill: parent
-            anchors.margins: -2
+            anchors.margins: -4
             onClicked: searchPage.backClicked()
         }
     }
 
     Rectangle {
         id: inputPill
-        x: 40; y: 3; width: 216; height: 26; radius: 13
-        color: inputMouse.pressed ? Theme.cSurface2 : Theme.cSurface
-        border.width: 1; border.color: inputMouse.pressed ? Theme.cBorderHi : Theme.cBorder
+        x: 38; y: 2; width: 218; height: 24; radius: 12
+        color: inputMouse.pressed ? Theme.cSurface3 : Theme.bgSecondary
+        border.width: 1; border.color: inputMouse.pressed ? Theme.cBorderHi : Theme.border
 
         Row {
-            x: 10
+            x: 9
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
-            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 13; name: "search"; color: Theme.cSub }
+            spacing: 5
+            AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "search"; color: Theme.cSub }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                width: 186
+                width: 184
                 text: searchPage.keyword.length > 0 ? searchPage.keyword : "搜索歌曲、歌手、歌单"
                 color: searchPage.keyword.length > 0 ? Theme.cText : Theme.cOff
                 font.pixelSize: Theme.fsBody
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -309,20 +329,21 @@ Rectangle {
         MouseArea {
             id: inputMouse
             anchors.fill: parent
+            anchors.margins: -2
             onClicked: searchKeyboard.open(searchPage.keyword)
         }
     }
 
     Rectangle {
         id: searchBtn
-        x: 260; y: 3; width: 52; height: 26; radius: 13
+        x: 260; y: 2; width: 54; height: 24; radius: 12
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0.0; color: "#F25F55" }
             GradientStop { position: 1.0; color: "#D13A32" }
         }
         scale: searchMouse.pressed ? 0.94 : 1.0
-        Behavior on scale { NumberAnimation { duration: 80 } }
+        Behavior on scale { NumberAnimation { duration: Theme.animFast } }
         Text {
             anchors.centerIn: parent
             text: "搜索"
@@ -330,12 +351,13 @@ Rectangle {
             font.pixelSize: Theme.fsSub
             font.weight: Font.Medium
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
         MouseArea {
             id: searchMouse
             anchors.fill: parent
-            anchors.margins: -2
+            anchors.margins: -4
             onClicked: {
                 if (searchPage.keyword.trim().length > 0) searchPage.doSearch()
                 else searchKeyboard.open("")
@@ -343,10 +365,10 @@ Rectangle {
         }
     }
 
-    // ── 分段切换 ──
+    // ── 分段切换（Bili 分段控件风格）──
     Rectangle {
-        x: 8; y: 34; width: 304; height: 24; radius: 12
-        color: "#0F121B"; border.width: 1; border.color: Theme.cBorder
+        x: 8; y: 30; width: 304; height: 24; radius: 12
+        color: "#111218"; border.width: 1; border.color: Theme.border
         Repeater {
             model: searchPage.tabLabels
             Rectangle {
@@ -360,6 +382,7 @@ Rectangle {
                     font.pixelSize: Theme.fsSub
                     font.weight: searchPage.activeTab === index ? Font.Medium : Font.Normal
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
                 MouseArea {
@@ -374,7 +397,7 @@ Rectangle {
     Flickable {
         id: discoverArea
         anchors.top: parent.top
-        anchors.topMargin: 63
+        anchors.topMargin: 58
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -402,6 +425,7 @@ Rectangle {
                     font.pixelSize: Theme.fsBody
                     font.weight: Font.DemiBold
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
                 Text {
@@ -411,6 +435,7 @@ Rectangle {
                     color: Theme.cOff
                     font.pixelSize: Theme.fsCap
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
             }
@@ -420,7 +445,7 @@ Rectangle {
                 Repeater {
                     model: searchPage.hotKeywords
                     Rectangle {
-                        width: hotRow.width + 20; height: 27; radius: 13
+                        width: hotRow.width + 18; height: 24; radius: 12
                         color: hotMouse.pressed ? Theme.cSurface2 : Theme.cSurface
                         border.width: 1
                         border.color: index < 3 ? Theme.cRedLine : Theme.cBorder
@@ -435,6 +460,7 @@ Rectangle {
                                 font.pixelSize: Theme.fsCap
                                 font.weight: Font.Bold
                                 font.family: Theme.fontFamily
+                                font.hintingPreference: Theme.textHinting
                                 renderType: Theme.textRender
                             }
                             Text {
@@ -443,6 +469,7 @@ Rectangle {
                                 color: index < 3 ? Theme.cRedSoft : Theme.cText
                                 font.pixelSize: Theme.fsSub
                                 font.family: Theme.fontFamily
+                                font.hintingPreference: Theme.textHinting
                                 renderType: Theme.textRender
                             }
                         }
@@ -466,6 +493,7 @@ Rectangle {
                     font.pixelSize: Theme.fsBody
                     font.weight: Font.DemiBold
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
                 Item { width: 178; height: 1 }
@@ -475,6 +503,7 @@ Rectangle {
                     color: Theme.cRedSoft
                     font.pixelSize: Theme.fsCap
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     MouseArea {
                         anchors.fill: parent
@@ -492,7 +521,7 @@ Rectangle {
                 Repeater {
                     model: searchPage.searchHistory
                     Rectangle {
-                        width: histTxt.width + 20; height: 27; radius: 13
+                        width: histTxt.width + 18; height: 24; radius: 12
                         color: histMouse.pressed ? Theme.cSurface2 : "transparent"
                         border.width: 1; border.color: Theme.cBorder
                         Text {
@@ -502,6 +531,7 @@ Rectangle {
                             color: Theme.cSub
                             font.pixelSize: Theme.fsSub
                             font.family: Theme.fontFamily
+                            font.hintingPreference: Theme.textHinting
                             renderType: Theme.textRender
                         }
                         MouseArea {
@@ -519,7 +549,7 @@ Rectangle {
     ListView {
         id: songList
         anchors.top: parent.top
-        anchors.topMargin: 63
+        anchors.topMargin: 58
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -527,7 +557,8 @@ Rectangle {
         clip: true
         visible: searchPage.hasSearched && searchPage.activeTab === 0
         model: searchPage.searchResults
-        cacheBuffer: 260
+        cacheBuffer: 120
+        reuseItems: true
         spacing: 2
         boundsBehavior: Flickable.StopAtBounds
 
@@ -561,6 +592,7 @@ Rectangle {
                 color: Theme.cOff
                 font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
             Row {
@@ -581,6 +613,7 @@ Rectangle {
                 font.pixelSize: Theme.fsBody
                 font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -600,6 +633,7 @@ Rectangle {
                     font.pixelSize: 7
                     font.weight: Font.Bold
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
             }
@@ -610,6 +644,7 @@ Rectangle {
                 color: Theme.cSub
                 font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -649,6 +684,7 @@ Rectangle {
                         color: Theme.cText
                         font.pixelSize: Theme.fsCap
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                 }
@@ -673,7 +709,7 @@ Rectangle {
     ListView {
         id: playlistList
         anchors.top: parent.top
-        anchors.topMargin: 63
+        anchors.topMargin: 58
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -681,15 +717,24 @@ Rectangle {
         clip: true
         visible: searchPage.hasSearched && searchPage.activeTab === 1
         model: searchPage.playlistResults
-        cacheBuffer: 240
+        cacheBuffer: 120
+        reuseItems: true
         spacing: 2
         boundsBehavior: Flickable.StopAtBounds
+
+        onMovementStarted: searchPage.deferImages()
+        onFlickStarted: searchPage.deferImages()
+        onMovementEnded: searchPage.resumeImagesSoon()
+        onFlickEnded: searchPage.resumeImagesSoon()
         header: Item { width: 1; height: 0 }
         delegate: Rectangle {
             x: 6; width: playlistList.width - 12; height: 48; radius: 10
-            color: plMouse.pressed ? Theme.cSurface2 : "#141824"
+            readonly property bool nearViewport: y + height >= playlistList.contentY - 40
+                                                && y <= playlistList.contentY + playlistList.height + 40
+            color: plMouse.pressed ? Theme.cSurface2 : Theme.bgSecondary
             CoverArt {
                 x: 8; y: 6; width: 36; height: 36; radius: 9
+                active: searchPage.imagesActive && nearViewport
                 source: modelData.cover || ""
                 fallbackA: "#3B7BB8"; fallbackB: "#1B2A44"
             }
@@ -700,6 +745,7 @@ Rectangle {
                 font.pixelSize: Theme.fsBody
                 font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -712,6 +758,7 @@ Rectangle {
                 color: Theme.cOff
                 font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -734,7 +781,7 @@ Rectangle {
     ListView {
         id: artistList
         anchors.top: parent.top
-        anchors.topMargin: 63
+        anchors.topMargin: 58
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -742,15 +789,24 @@ Rectangle {
         clip: true
         visible: searchPage.hasSearched && searchPage.activeTab === 2
         model: searchPage.artistResults
-        cacheBuffer: 240
+        cacheBuffer: 120
+        reuseItems: true
         spacing: 2
         boundsBehavior: Flickable.StopAtBounds
+
+        onMovementStarted: searchPage.deferImages()
+        onFlickStarted: searchPage.deferImages()
+        onMovementEnded: searchPage.resumeImagesSoon()
+        onFlickEnded: searchPage.resumeImagesSoon()
         header: Item { width: 1; height: 0 }
         delegate: Rectangle {
             x: 6; width: artistList.width - 12; height: 48; radius: 10
-            color: arMouse.pressed ? Theme.cSurface2 : "#141824"
+            readonly property bool nearViewport: y + height >= artistList.contentY - 40
+                                                && y <= artistList.contentY + artistList.height + 40
+            color: arMouse.pressed ? Theme.cSurface2 : Theme.bgSecondary
             CoverArt {
                 x: 8; y: 6; width: 36; height: 36; circular: true; radius: 18
+                active: searchPage.imagesActive && nearViewport
                 source: modelData.cover || ""
                 fallbackA: "#7B62B8"; fallbackB: "#3B2F7A"
             }
@@ -761,6 +817,7 @@ Rectangle {
                 font.pixelSize: Theme.fsBody
                 font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -773,6 +830,7 @@ Rectangle {
                 color: Theme.cOff
                 font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -792,7 +850,7 @@ Rectangle {
     ListView {
         id: albumList
         anchors.top: parent.top
-        anchors.topMargin: 63
+        anchors.topMargin: 58
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -800,15 +858,24 @@ Rectangle {
         clip: true
         visible: searchPage.hasSearched && searchPage.activeTab === 3
         model: searchPage.albumResults
-        cacheBuffer: 240
+        cacheBuffer: 120
+        reuseItems: true
         spacing: 2
         boundsBehavior: Flickable.StopAtBounds
+
+        onMovementStarted: searchPage.deferImages()
+        onFlickStarted: searchPage.deferImages()
+        onMovementEnded: searchPage.resumeImagesSoon()
+        onFlickEnded: searchPage.resumeImagesSoon()
         header: Item { width: 1; height: 0 }
         delegate: Rectangle {
             x: 6; width: albumList.width - 12; height: 48; radius: 10
-            color: alMouse.pressed ? Theme.cSurface2 : "#141824"
+            readonly property bool nearViewport: y + height >= albumList.contentY - 40
+                                                && y <= albumList.contentY + albumList.height + 40
+            color: alMouse.pressed ? Theme.cSurface2 : Theme.bgSecondary
             CoverArt {
                 x: 8; y: 6; width: 36; height: 36; radius: 9
+                active: searchPage.imagesActive && nearViewport
                 source: modelData.cover || ""
                 fallbackA: "#BE6038"; fallbackB: "#3E2419"
             }
@@ -819,6 +886,7 @@ Rectangle {
                 font.pixelSize: Theme.fsBody
                 font.weight: Font.Medium
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -829,6 +897,7 @@ Rectangle {
                 color: Theme.cOff
                 font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -848,14 +917,23 @@ Rectangle {
     }
 
     // ── 搜索中 / 空结果 / 失败 ──
+    ListSkeleton {
+        x: 8; y: 58
+        width: parent.width - 16
+        height: 112
+        variant: "song"
+        count: 3
+        visible: searchPage.searching && searchPage.activeTab === 0
+    }
     Text {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: -8
-        visible: searchPage.searching
+        visible: searchPage.searching && searchPage.activeTab !== 0
         text: "正在搜索…"
         color: Theme.cOff
         font.pixelSize: Theme.fsBody
         font.family: Theme.fontFamily
+        font.hintingPreference: Theme.textHinting
         renderType: Theme.textRender
     }
     Text {
@@ -872,6 +950,7 @@ Rectangle {
         color: Theme.cOff
         font.pixelSize: Theme.fsBody
         font.family: Theme.fontFamily
+        font.hintingPreference: Theme.textHinting
         renderType: Theme.textRender
         wrapMode: Text.Wrap
     }

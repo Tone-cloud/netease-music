@@ -21,6 +21,7 @@ public:
         QString name;
         QString artist;
         QString folder;
+        QString level = QStringLiteral("standard"); // standard | higher | exhigh
     };
     using Done = std::function<void(const QJsonObject &result, bool existed)>;
     using Failed = std::function<void(const QString &message)>;
@@ -30,7 +31,7 @@ public:
 
     void downloadSong(qint64 id, const QString &name, const QString &artist,
                       const QString &folder, int trackIndex, bool includeLrc,
-                      Done done, Failed failed);
+                      const QString &level, Done done, Failed failed);
 
     void startBatch(const QVector<Task> &tasks);
     void cancelBatch();
@@ -62,6 +63,7 @@ private:
         int skipped = 0;
         int currentIdx = 0;
         QString currentName;
+        QString level;
         qint64 currentSize = 0;
         qint64 currentTotal = 0;
     };

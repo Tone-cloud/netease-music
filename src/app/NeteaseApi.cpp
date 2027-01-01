@@ -624,27 +624,17 @@ void NeteaseApi::like(const QJSValue &id, const QJSValue &likeValue, const QJSVa
 // ───────────────────────── 下载 / 本地 ─────────────────────────
 
 void NeteaseApi::download(const QJSValue &id, const QString &name, const QString &artist,
-                          const QJSValue &withLyrics, const QJSValue &onSuccess,
-                          const QJSValue &onError) {
-    bool includeLrc = false;
-    QJSValue okCb = onSuccess;
-    QJSValue errCb = onError;
-    if (withLyrics.isCallable()) {
-        // 旧版重载：download(id, name, artist, onSuccess, onError)
-        errCb = onSuccess;
-        okCb = withLyrics;
-    } else {
-        includeLrc = withLyrics.toBool();
-    }
-
+                          const QJSValue &withLyrics, const QString &level,
+                          const QJSValue &onSuccess, const QJSValue &onError) {
+    const bool includeLrc = withLyrics.toBool();
     QPointer<NeteaseApi> self(this);
     m_downloads->downloadSong(
-        idToInt64(id), name, artist, QString(), 0, includeLrc,
-        [self, okCb](const QJsonObject &result, bool) {
-            if (self && !self->m_shuttingDown) self->deliver(okCb, result);
+        idToInt64(id), name, artist, QString(), 0, includeLrc, level,
+        [self, onSuccess](const QJsonObject &result, bool) {
+            if (self && !self->m_shuttingDown) self->deliver(onSuccess, result);
         },
-        [self, okCb, errCb](const QString &message) {
-            if (self && !self->m_shuttingDown) self->deliverFailure(okCb, errCb, message);
+        [self, onSuccess, onError](const QString &message) {
+            if (self && !self->m_shuttingDown) self->deliverFailure(onSuccess, onError, message);
         });
 }
 
@@ -653,6 +643,7 @@ void NeteaseApi::cache(const QJSValue &id, const QString &name, const QString &a
     QPointer<NeteaseApi> self(this);
     m_downloads->downloadSong(
         idToInt64(id), name, artist, QStringLiteral("cache"), 0, false,
+        QStringLiteral("standard"),
         [self, onSuccess](const QJsonObject &result, bool) {
             if (self && !self->m_shuttingDown) self->deliver(onSuccess, result);
         },
@@ -666,8 +657,8 @@ void NeteaseApi::downloadList(const QJSValue &onSuccess, const QJSValue &onError
     deliver(onSuccess, netease::local::downloadsList());
 }
 
-void NeteaseApi::batchStart(const QJSValue &songs, const QJSValue &onSuccess,
-                            const QJSValue &onError) {
+void NeteaseApi::batchStart(const QJSValue &songs, const QString &level,
+                            const QJSValue &onSuccess, const QJSValue &onError) {
     QVector<NeteaseDownloads::Task> tasks;
     const int n = songs.property(QStringLiteral("length")).toInt();
     for (int i = 0; i < n; ++i) {
@@ -677,6 +668,7 @@ void NeteaseApi::batchStart(const QJSValue &songs, const QJSValue &onSuccess,
         t.name = item.property(QStringLiteral("name")).toString();
         t.artist = item.property(QStringLiteral("artist")).toString();
         t.folder = item.property(QStringLiteral("folder")).toString();
+        t.level = level.isEmpty() ? QStringLiteral("standard") : level;
         tasks.append(t);
     }
     if (tasks.isEmpty()) {
@@ -688,6 +680,7 @@ void NeteaseApi::batchStart(const QJSValue &songs, const QJSValue &onSuccess,
     o.insert(QStringLiteral("code"), 200);
     o.insert(QStringLiteral("msg"), QStringLiteral("已开始批量下载"));
     o.insert(QStringLiteral("total"), tasks.size());
+    o.insert(QStringLiteral("level"), level.isEmpty() ? QStringLiteral("standard") : level);
     deliver(onSuccess, o);
 }
 

@@ -59,6 +59,7 @@ Rectangle {
                 color: Theme.textTertiary
                 font.pixelSize: Theme.fontLarge
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
         }
@@ -68,6 +69,7 @@ Rectangle {
             color: Theme.textTertiary
             font.pixelSize: Theme.fontSmall
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
     }
@@ -123,6 +125,7 @@ Rectangle {
                         font.pixelSize: Theme.fontSmall
                         font.bold: true
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                 }
@@ -138,6 +141,7 @@ Rectangle {
                         font.pixelSize: Theme.fontSmall
                         font.bold: true
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                         elide: Text.ElideRight
                         width: parent.width
@@ -148,6 +152,7 @@ Rectangle {
                         color: Theme.textTertiary
                         font.pixelSize: Theme.fontTiny
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                         elide: Text.ElideRight
                         width: parent.width
@@ -161,6 +166,7 @@ Rectangle {
                     color: Theme.textTertiary
                     font.pixelSize: Theme.fontMedium
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
             }

@@ -260,28 +260,24 @@ Rectangle {
 
         Rectangle {
             id: backBtn
-            width: 26
-            height: 26
-            radius: 13
+            width: 30
+            height: 24
+            radius: 12
             anchors.left: parent.left
-            anchors.leftMargin: 6
+            anchors.leftMargin: 4
             anchors.verticalCenter: parent.verticalCenter
             color: backMouse.pressed ? "#44FFFFFF" : "#26FFFFFF"
 
-            Text {
+            AppIcon {
                 anchors.centerIn: parent
-                text: "‹"
-                color: "white"
-                font.pixelSize: Theme.fontLarge
-                font.bold: true
-                font.family: Theme.fontFamily
-                renderType: Theme.textRender
-                y: -1
+                size: 14
+                name: "chevron-left"
+                color: "#FFFFFF"
             }
             MouseArea {
                 id: backMouse
                 anchors.fill: parent
-                anchors.margins: -3
+                anchors.margins: -4
                 onClicked: loginPage.backClicked()
             }
         }
@@ -295,6 +291,7 @@ Rectangle {
             font.pixelSize: Theme.fontBody
             font.bold: true
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
 
@@ -327,6 +324,7 @@ Rectangle {
                         font.pixelSize: Theme.fontTiny
                         font.bold: loginPage.mode === "qr"
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                     MouseArea {
@@ -348,6 +346,7 @@ Rectangle {
                         font.pixelSize: Theme.fontTiny
                         font.bold: loginPage.mode === "sms"
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                     MouseArea {
@@ -406,6 +405,7 @@ Rectangle {
                     font.pixelSize: Theme.fontLarge
                     font.bold: true
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
                 Text {
@@ -417,6 +417,7 @@ Rectangle {
                     color: "#777777"
                     font.pixelSize: Theme.fontTiny
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
             }
@@ -442,6 +443,7 @@ Rectangle {
                 font.pixelSize: Theme.fontMedium
                 font.bold: true
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
             Text {
@@ -450,6 +452,7 @@ Rectangle {
                 color: "#D9FFFFFF"
                 font.pixelSize: Theme.fontTiny
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 lineHeight: 1.25
                 wrapMode: Text.Wrap
@@ -485,6 +488,7 @@ Rectangle {
                         color: loginPage.qrError !== "" ? "#FFE3E3" : "white"
                         font.pixelSize: Theme.fontTiny
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                         elide: Text.ElideRight
                         maximumLineCount: 1
@@ -508,6 +512,7 @@ Rectangle {
                     font.pixelSize: Theme.fontTiny
                     font.bold: true
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
                 MouseArea {
@@ -558,6 +563,7 @@ Rectangle {
                     font.pixelSize: Theme.fontTiny
                     font.bold: true
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
                 Text {
@@ -570,6 +576,7 @@ Rectangle {
                     color: loginPage.smsPhone !== "" ? "#1A1A1F" : "#9AA0AC"
                     font.pixelSize: Theme.fontSmall
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                 }
@@ -602,6 +609,7 @@ Rectangle {
                         font.pixelSize: Theme.fontTiny
                         font.bold: true
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                     Text {
@@ -614,6 +622,7 @@ Rectangle {
                         color: loginPage.smsCaptcha !== "" ? "#1A1A1F" : "#9AA0AC"
                         font.pixelSize: Theme.fontSmall
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                         elide: Text.ElideRight
                     }
@@ -641,6 +650,7 @@ Rectangle {
                         font.pixelSize: Theme.fontTiny
                         font.bold: true
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                     MouseArea {
@@ -674,6 +684,7 @@ Rectangle {
                     font.pixelSize: Theme.fontBody
                     font.bold: true
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                 }
                 MouseArea {
@@ -694,6 +705,7 @@ Rectangle {
                        : (loginPage.smsStatus === "登录成功" ? "#2E9E5B" : "#8A8F9A")
                 font.pixelSize: Theme.fontTiny
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
                 elide: Text.ElideRight
                 maximumLineCount: 1

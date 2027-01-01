@@ -109,14 +109,15 @@ public:
                                 const QJSValue &onSuccess, const QJSValue &onError);
 
     // ── 下载 / 本地 ──
+    // level: standard(128k) | higher(192k) | exhigh(320k)
     Q_INVOKABLE void download(const QJSValue &id, const QString &name, const QString &artist,
-                              const QJSValue &withLyrics, const QJSValue &onSuccess,
-                              const QJSValue &onError);
+                              const QJSValue &withLyrics, const QString &level,
+                              const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void cache(const QJSValue &id, const QString &name, const QString &artist,
                            const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void downloadList(const QJSValue &onSuccess, const QJSValue &onError);
-    Q_INVOKABLE void batchStart(const QJSValue &songs, const QJSValue &onSuccess,
-                                const QJSValue &onError);
+    Q_INVOKABLE void batchStart(const QJSValue &songs, const QString &level,
+                                const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void batchStatus(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void batchCancel(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void transferStatus(const QJSValue &onSuccess, const QJSValue &onError);

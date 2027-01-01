@@ -4,6 +4,7 @@ import "../components/Format.js" as Fmt
 
 // 歌曲评论页：B 站风格评论展示（头像 + 昵称 + 正文 + 回复引用 + 时间/点赞），
 // 只读展示：最热/最新切换、点赞、分页加载；不提供写评论与回复入口。
+// 加载优化：滚动时暂停头像加载，停止 130ms 后按视口恢复；骨架占位；精简 cacheBuffer。
 Rectangle {
     id: page
     objectName: "comments"
@@ -32,6 +33,9 @@ Rectangle {
     property string loadError: ""
     property int pageSize: 20
 
+    // 头像按需加载开关（滚动时暂停，停止后恢复）
+    property bool imagesActive: true
+
     readonly property var avatarPalette: [
         ["#F0A35C", "#C9563A"], ["#7B62B8", "#3B2F7A"], ["#4C8FD6", "#234B7A"],
         ["#4FAF7F", "#1F5E42"], ["#D96B7A", "#7A2F42"], ["#C79B4B", "#6E4A1B"]
@@ -39,6 +43,21 @@ Rectangle {
 
     Component.onCompleted: reload()
     onSongIdChanged: reload()
+
+    function deferImages() {
+        imageResumeTimer.stop()
+        page.imagesActive = false
+    }
+
+    function resumeImagesSoon() {
+        imageResumeTimer.restart()
+    }
+
+    Timer {
+        id: imageResumeTimer
+        interval: 130
+        onTriggered: page.imagesActive = true
+    }
 
     function hashOf(str) {
         var h = 0
@@ -116,6 +135,7 @@ Rectangle {
         page.loadError = ""
         page.loading = false
         page.loadingMore = false
+        page.imagesActive = true
         if (!page.songId) {
             page.loadError = "缺少歌曲"
             return
@@ -123,6 +143,7 @@ Rectangle {
         page.loading = true
         ApiClient.comments(page.songId, 0, page.pageSize, 0, function(d) {
             page.loading = false
+            page.imagesActive = true
             if (!d || d.code !== 200) {
                 page.loadError = (d && (d.msg || d.message)) || "加载评论失败"
                 return
@@ -226,44 +247,55 @@ Rectangle {
         smooth: false
     }
 
-    // ── 顶栏 ──
+    // ── 顶栏（Bili 紧凑规格：28px）──
     Rectangle {
-        x: 8; y: 3; width: 28; height: 26; radius: 13
-        color: backMouse.pressed ? Theme.cSurface2 : Theme.cSurface
-        border.width: 1; border.color: Theme.cBorder
+        id: backBtn
+        x: 4; y: 2; width: 30; height: 24; radius: 12
+        color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.20) : Theme.bgSecondary
+        border.width: 1
+        border.color: backMouse.pressed ? Theme.primary : Theme.border
+        scale: backMouse.pressed ? 0.93 : 1.0
+        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Theme.animFast } }
         AppIcon { anchors.centerIn: parent; size: 14; name: "chevron-left"; color: Theme.cText }
         MouseArea {
             id: backMouse
             anchors.fill: parent
-            anchors.margins: -2
+            anchors.margins: -4
             onClicked: page.backClicked()
         }
     }
+
     Row {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 5
+        y: 2; height: 24
         spacing: 5
         Text {
+            anchors.verticalCenter: parent.verticalCenter
             text: "评论"
             color: Theme.cBright
-            font.pixelSize: Theme.fsTitle
-            font.weight: Font.DemiBold
+            font.pixelSize: Theme.fsHead
+            font.weight: Font.Medium
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
         Text {
+            visible: page.total > 0
             anchors.verticalCenter: parent.verticalCenter
             text: page.total > 0 ? page.fmtCount(page.total) : ""
-            color: Theme.cSub
-            font.pixelSize: Theme.fsSub
+            color: Theme.cOff
+            font.pixelSize: Theme.fsCap
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
     }
+
     Rectangle {
-        x: 258; y: 3; width: 54; height: 26; radius: 13
-        color: sortMouse.pressed ? Theme.cSurface2 : Theme.cSurface
-        border.width: 1; border.color: Theme.cBorder
+        x: parent.width - width - 6; y: 2; width: 54; height: 24; radius: 12
+        color: sortMouse.pressed ? Theme.withAlpha(Theme.primary, 0.20) : Theme.bgSecondary
+        border.width: 1; border.color: sortMouse.pressed ? Theme.primary : Theme.border
         Row {
             anchors.centerIn: parent
             spacing: 3
@@ -273,6 +305,7 @@ Rectangle {
                 color: Theme.cText
                 font.pixelSize: Theme.fsSub
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
             AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 10; name: "chevron-down"; color: Theme.cOff }
@@ -280,58 +313,87 @@ Rectangle {
         MouseArea {
             id: sortMouse
             anchors.fill: parent
-            anchors.margins: -2
+            anchors.margins: -4
             onClicked: page.toggleSort()
         }
     }
+    Rectangle {
+        x: 0; y: Theme.titleBarHeight - 1; width: parent.width; height: 1
+        color: Theme.withAlpha(Theme.cBorder, 0.6)
+    }
 
-    // ── 评论列表 ──
+    // ── 首帧骨架 ──
+    ListSkeleton {
+        x: 8; y: Theme.titleBarHeight + 4
+        width: page.width - 16
+        height: page.height - y - 4
+        variant: "comment"
+        count: 2
+        visible: page.loading && page.viewModel.length === 0
+    }
+
+    // ── 评论列表（不开 reuseItems：每条含回复/展开态；用精简 cacheBuffer + 边距窗口）──
     ListView {
         id: list
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.topMargin: 35
+        anchors.topMargin: Theme.titleBarHeight + 1
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 2
         clip: true
         model: page.viewModel
         spacing: 0
-        cacheBuffer: 500
+        cacheBuffer: 140
+        displayMarginBeginning: 120
+        displayMarginEnd: 240
         boundsBehavior: Flickable.StopAtBounds
+
+        onMovementStarted: page.deferImages()
+        onFlickStarted: page.deferImages()
+        onMovementEnded: page.resumeImagesSoon()
+        onFlickEnded: page.resumeImagesSoon()
 
         delegate: Item {
             id: row
             width: list.width
             height: bodyCol.height + 20
 
+            // 视口附近才加载头像，避免长列表同时拉取大量图片
+            readonly property bool nearViewport: y + height >= list.contentY - 48
+                                                && y <= list.contentY + list.height + 48
+            readonly property color avatarA: page.avatarColors(modelData.nickname)[0]
+            readonly property color avatarB: page.avatarColors(modelData.nickname)[1]
+
             // 头像
             Item {
-                x: 10; y: 10
+                x: 9; y: 10
                 width: 28; height: 28
                 CoverArt {
                     anchors.fill: parent
                     circular: true; radius: 14
                     visible: modelData.avatar !== ""
-                    source: modelData.avatar
-                    fallbackA: page.avatarColors(modelData.nickname)[0]
-                    fallbackB: page.avatarColors(modelData.nickname)[1]
+                    active: page.imagesActive && row.nearViewport
+                    source: modelData.avatar !== "" ? modelData.avatar : ""
+                    fallbackA: row.avatarA
+                    fallbackB: row.avatarB
                 }
                 Rectangle {
                     anchors.fill: parent
                     visible: modelData.avatar === ""
                     radius: 14
                     gradient: Gradient {
-                        GradientStop { position: 0.0; color: page.avatarColors(modelData.nickname)[0] }
-                        GradientStop { position: 1.0; color: page.avatarColors(modelData.nickname)[1] }
+                        GradientStop { position: 0.0; color: row.avatarA }
+                        GradientStop { position: 1.0; color: row.avatarB }
                     }
                     Text {
                         anchors.centerIn: parent
                         text: String(modelData.nickname || "云").charAt(0)
                         color: "#FFFFFF"
-                        font.pixelSize: Theme.fsBody
+                        font.pixelSize: Theme.fsSub
                         font.weight: Font.DemiBold
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
                 }
@@ -339,9 +401,9 @@ Rectangle {
 
             Column {
                 id: bodyCol
-                x: 46
+                x: 45
                 y: 10
-                width: row.width - 46 - 12
+                width: row.width - 45 - 12
                 spacing: 4
 
                 // 昵称 + 热评徽章
@@ -355,10 +417,11 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - (hotBadge.visible ? hotBadge.width + 5 : 0)
                         text: modelData.nickname
-                        color: "#D3D8E6"
+                        color: Theme.cText
                         font.pixelSize: Theme.fsSub
                         font.weight: Font.Medium
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                         elide: Text.ElideRight
                         maximumLineCount: 1
@@ -369,10 +432,11 @@ Rectangle {
                         anchors.left: nick.right
                         anchors.leftMargin: 5
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 36; height: 14; radius: 4
+                        width: hotRow.width + 8; height: 14; radius: 4
                         color: Theme.cRedTint
                         border.width: 1; border.color: Theme.cRedLine
                         Row {
+                            id: hotRow
                             anchors.centerIn: parent
                             spacing: 2
                             AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 8; name: "flame"; color: Theme.cRedSoft }
@@ -380,21 +444,23 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "热评"
                                 color: Theme.cRedSoft
-                                font.pixelSize: 8
+                                font.pixelSize: Theme.fsMini
                                 font.family: Theme.fontFamily
+                                font.hintingPreference: Theme.textHinting
                                 renderType: Theme.textRender
                             }
                         }
                     }
                 }
 
-                // 正文
+                // 正文（最多 6 行，超出省略）
                 Text {
                     width: parent.width
                     text: modelData.content
                     color: Theme.cText
                     font.pixelSize: Theme.fsBody
                     font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     lineHeight: 1.32
                     wrapMode: Text.Wrap
@@ -409,8 +475,8 @@ Rectangle {
                     width: parent.width
                     height: replyText.implicitHeight + 10
                     radius: 6
-                    color: "#10131C"
-                    border.width: 1; border.color: "#1E2331"
+                    color: Theme.bgSecondary
+                    border.width: 1; border.color: Theme.border
                     Rectangle {
                         x: 0; y: 5
                         width: 2; height: parent.height - 10
@@ -428,6 +494,7 @@ Rectangle {
                         color: Theme.cSub
                         font.pixelSize: Theme.fsCap
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                         lineHeight: 1.25
                         wrapMode: Text.Wrap
@@ -449,6 +516,7 @@ Rectangle {
                         color: Theme.cOff
                         font.pixelSize: Theme.fsCap
                         font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
                         renderType: Theme.textRender
                     }
 
@@ -476,6 +544,7 @@ Rectangle {
                                 color: modelData.liked ? Theme.cRedSoft : Theme.cSub
                                 font.pixelSize: Theme.fsCap
                                 font.family: Theme.fontFamily
+                                font.hintingPreference: Theme.textHinting
                                 renderType: Theme.textRender
                             }
                         }
@@ -490,8 +559,8 @@ Rectangle {
 
             // 分隔线
             Rectangle {
-                x: 46
-                width: row.width - 46 - 10
+                x: 45
+                width: row.width - 45 - 10
                 height: 1
                 anchors.bottom: parent.bottom
                 color: Theme.cLine
@@ -500,7 +569,7 @@ Rectangle {
 
         footer: Item {
             width: list.width
-            height: page.viewModel.length > 0 ? 38 : 0
+            height: page.viewModel.length > 0 ? 34 : 0
             Text {
                 anchors.centerIn: parent
                 text: {
@@ -511,6 +580,7 @@ Rectangle {
                 color: page.noMore ? Theme.cOff : Theme.cSub
                 font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
             MouseArea {
@@ -521,28 +591,28 @@ Rectangle {
         }
     }
 
-    // 状态占位
+    // 空态 / 错误占位（加载中由骨架承担）
     Column {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: 8
         spacing: 10
-        visible: page.loading || page.loadError !== "" || (!page.loading && page.viewModel.length === 0)
+        visible: !page.loading && (page.loadError !== "" || page.viewModel.length === 0)
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             width: page.width - 60
             horizontalAlignment: Text.AlignHCenter
-            text: page.loading ? "正在加载评论…"
-                  : (page.loadError !== "" ? page.loadError : "还没有评论")
+            text: page.loadError !== "" ? page.loadError : "还没有评论"
             color: Theme.cSub
             font.pixelSize: Theme.fsBody
             font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
             wrapMode: Text.Wrap
         }
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: page.loadError !== "" && !page.loading
-            width: 76; height: 28; radius: 14
+            width: 76; height: 26; radius: 13
             color: retryMouse.pressed ? Theme.cSurface2 : Theme.cSurface
             border.width: 1; border.color: Theme.cBorderHi
             Text {
@@ -551,6 +621,7 @@ Rectangle {
                 color: Theme.cRedSoft
                 font.pixelSize: Theme.fsSub
                 font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
                 renderType: Theme.textRender
             }
             MouseArea {
