@@ -33,6 +33,14 @@ Rectangle {
     property string loadError: ""
     property int pageSize: 20
 
+    // 弱网 / 失败提示：请求超过 5 秒仍未返回时切换为明确的弱网提示 + 重试；
+    // 每次重试递增 token，旧请求的回调直接丢弃，避免弱网下旧结果覆盖新结果。
+    property bool slow: false
+    property bool loadMoreSlow: false
+    property string loadMoreError: ""
+    property int requestToken: 0
+    readonly property bool canRetrySlow: loading && slow
+
     readonly property var avatarPalette: [
         ["#F0A35C", "#C9563A"], ["#7B62B8", "#3B2F7A"], ["#4C8FD6", "#234B7A"],
         ["#4FAF7F", "#1F5E42"], ["#D96B7A", "#7A2F42"], ["#C79B4B", "#6E4A1B"]
@@ -54,6 +62,42 @@ Rectangle {
 
     function fmtCount(n) { return Fmt.count(n, "赞") }
     function fmtTime(ts) { return Fmt.relativeTime(ts) }
+
+    // 把底层网络异常归类成用户能理解的提示（其余保留原文）
+    function friendlyError(e) {
+        var s = String(e === undefined || e === null ? "" : e)
+        var low = s.toLowerCase()
+        if (low.indexOf("timeout") >= 0 || low.indexOf("timed out") >= 0
+                || low.indexOf("network") >= 0 || low.indexOf("connection") >= 0
+                || low.indexOf("host") >= 0 || low.indexOf("ssl") >= 0
+                || low.indexOf("offline") >= 0 || low.indexOf("refused") >= 0
+                || low.indexOf("reset") >= 0 || low.indexOf("proxy") >= 0
+                || low.indexOf("unreachable") >= 0
+                || s.indexOf("断开") >= 0 || s.indexOf("超时") >= 0 || s.indexOf("网络") >= 0)
+            return "网络不给力，请检查 WiFi 或稍后重试"
+        if (s === "" || s === "undefined") return "评论加载失败，请稍后重试"
+        return s
+    }
+
+    function resetListState() {
+        page.comments = []
+        page.hotList = []
+        page.viewModel = []
+        page.noMore = false
+        page.loadError = ""
+        page.loadingMore = false
+        page.loadMoreError = ""
+        page.slow = false
+        page.loadMoreSlow = false
+        loadMoreSlowTimer.stop()
+    }
+
+    // 网络类错误用断网图标，其余用警告图标
+    function errorIcon(msg) {
+        var s = String(msg || "")
+        if (s.indexOf("网络") >= 0 || s.indexOf("WiFi") >= 0 || s.indexOf("网") >= 0) return "wifi-off"
+        return "alert-triangle"
+    }
 
     function mapComment(c, isHot) {
         if (!c) return null
@@ -110,22 +154,26 @@ Rectangle {
     }
 
     function reload() {
-        page.comments = []
-        page.hotList = []
-        page.viewModel = []
-        page.noMore = false
-        page.loadError = ""
+        page.requestToken += 1
+        var token = page.requestToken
         page.loading = false
-        page.loadingMore = false
+        page.resetListState()
+        slowTimer.stop()
+        page.total = 0
         if (!page.songId) {
-            page.loadError = "缺少歌曲"
+            page.loadError = "缺少歌曲信息"
             return
         }
         page.loading = true
+        slowTimer.restart()
         ApiClient.comments(page.songId, 0, page.pageSize, 0, function(d) {
+            if (token !== page.requestToken) return
+            slowTimer.stop()
+            page.slow = false
             page.loading = false
             if (!d || d.code !== 200) {
-                page.loadError = (d && (d.msg || d.message)) || "加载评论失败"
+                var msg = (d && (d.msg || d.message)) || ""
+                page.loadError = msg !== "" ? page.friendlyError(msg) : "评论加载失败，请稍后重试"
                 return
             }
             page.total = d.total || 0
@@ -140,8 +188,11 @@ Rectangle {
             page.appendRaw(d.comments || [])
             page.rebuildView()
         }, function(e) {
+            if (token !== page.requestToken) return
+            slowTimer.stop()
+            page.slow = false
             page.loading = false
-            page.loadError = String(e || "加载评论失败")
+            page.loadError = page.friendlyError(e)
         })
     }
 
@@ -162,10 +213,22 @@ Rectangle {
 
     function loadMore() {
         if (page.loading || page.loadingMore || page.noMore || !page.songId) return
+        var token = page.requestToken
         page.loadingMore = true
+        page.loadMoreError = ""
+        page.loadMoreSlow = false
+        loadMoreSlowTimer.restart()
         ApiClient.comments(page.songId, page.comments.length, page.pageSize, 0, function(d) {
+            if (token !== page.requestToken) return
+            loadMoreSlowTimer.stop()
             page.loadingMore = false
-            if (!d || d.code !== 200) return
+            page.loadMoreSlow = false
+            if (!d || d.code !== 200) {
+                var msg = (d && (d.msg || d.message)) || ""
+                page.loadMoreError = msg !== "" ? page.friendlyError(msg) : "加载更多失败，请稍后重试"
+                return
+            }
+            page.loadMoreError = ""
             if (d.total !== undefined) {
                 page.total = d.total
                 page.commentCountChanged(page.total)
@@ -174,8 +237,25 @@ Rectangle {
             page.rebuildView()
             if (d.more === false) page.noMore = true
         }, function(e) {
+            if (token !== page.requestToken) return
+            loadMoreSlowTimer.stop()
             page.loadingMore = false
+            page.loadMoreSlow = false
+            page.loadMoreError = page.friendlyError(e)
         })
+    }
+
+    Timer {
+        id: slowTimer
+        interval: 5000
+        repeat: false
+        onTriggered: if (page.loading && page.viewModel.length === 0) page.slow = true
+    }
+    Timer {
+        id: loadMoreSlowTimer
+        interval: 5000
+        repeat: false
+        onTriggered: if (page.loadingMore) page.loadMoreSlow = true
     }
 
     function toggleSort() {
@@ -309,7 +389,7 @@ Rectangle {
         height: page.height - y - 4
         variant: "comment"
         count: 2
-        visible: page.loading && page.viewModel.length === 0
+        visible: page.loading && page.viewModel.length === 0 && !page.slow
     }
 
     // ── 评论列表（不开 reuseItems：每条含回复/展开态；用精简 cacheBuffer + 边距窗口）──
@@ -550,14 +630,20 @@ Rectangle {
         footer: Item {
             width: list.width
             height: page.viewModel.length > 0 ? 34 : 0
+            visible: page.viewModel.length > 0
             Text {
                 anchors.centerIn: parent
+                width: parent.width - 24
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: {
+                    if (page.loadMoreError !== "") return "加载失败，点击重试"
+                    if (page.loadMoreSlow) return "网络较慢，正在加载…"
                     if (page.loadingMore) return "正在加载更多…"
                     if (page.noMore) return "— 没有更多评论了 —"
                     return "点击加载更多评论"
                 }
-                color: page.noMore ? Theme.cOff : Theme.cSub
+                color: page.loadMoreError !== "" ? Theme.cRedSoft : (page.noMore ? Theme.cOff : Theme.cSub)
                 font.pixelSize: Theme.fsCap
                 font.family: Theme.fontFamily
                 font.hintingPreference: Theme.textHinting
@@ -565,48 +651,119 @@ Rectangle {
             }
             MouseArea {
                 anchors.fill: parent
-                enabled: !page.loadingMore && !page.noMore && page.viewModel.length > 0 && !page.loading
+                enabled: page.viewModel.length > 0
+                         && (page.loadMoreError !== ""
+                             || (!page.loadingMore && !page.noMore && !page.loading))
                 onClicked: page.loadMore()
             }
         }
     }
 
-    // 空态 / 错误占位（加载中由骨架承担）
+    // 空态 / 弱网 / 错误占位（B 站风格：圆形图标 + 标题 + 说明 + 重新加载按钮）
     Column {
-        anchors.centerIn: parent
-        anchors.verticalCenterOffset: 8
-        spacing: 10
-        visible: !page.loading && (page.loadError !== "" || page.viewModel.length === 0)
+        id: emptyState
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: 10
+        width: Math.min(page.width - 40, 240)
+        spacing: 5
+
+        readonly property bool isError: page.loadError !== ""
+        readonly property bool isSlow: page.slow && !isError
+        readonly property bool showRetry: isSlow || isError
+        readonly property string stateIcon: isSlow ? "wifi-off"
+            : isError ? page.errorIcon(page.loadError)
+            : "inbox"
+        readonly property string stateTitle: isSlow ? "网络较慢，仍在加载"
+            : isError ? (page.errorIcon(page.loadError) === "wifi-off" ? "网络不给力" : "评论加载失败")
+            : "还没有评论"
+        readonly property string stateDetail: isSlow ? "可继续等待，或点击重新加载"
+            : isError ? (page.errorIcon(page.loadError) === "wifi-off"
+                        ? "请检查 WiFi 或网络连接后重试" : page.loadError)
+            : "这首歌暂时没有评论"
+        visible: isSlow || (!page.loading && (isError || page.viewModel.length === 0))
+
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 32; height: 32; radius: 16
+            color: Theme.bgSecondary
+            border.width: 1
+            border.color: emptyState.isError ? Theme.cRedLine : Theme.cBorder
+            AppIcon {
+                anchors.centerIn: parent
+                size: 16
+                name: emptyState.stateIcon
+                color: emptyState.isError ? Theme.cRedSoft : Theme.cSub
+            }
+        }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            width: page.width - 60
+            width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            text: page.loadError !== "" ? page.loadError : "还没有评论"
-            color: Theme.cSub
+            text: emptyState.stateTitle
+            color: Theme.cBright
             font.pixelSize: Theme.fsBody
+            font.weight: Font.Medium
+            font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
+            renderType: Theme.textRender
+            elide: Text.ElideRight
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: parent.width
+            visible: text.length > 0
+            horizontalAlignment: Text.AlignHCenter
+            text: emptyState.stateDetail
+            color: Theme.cOff
+            font.pixelSize: Theme.fsCap
             font.family: Theme.fontFamily
             font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
             wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
         }
+        Item { width: 1; height: 1 }
+
+        // “重新加载”胶囊按钮（带图标与按压反馈）
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: page.loadError !== "" && !page.loading
-            width: 76; height: 26; radius: 13
-            color: retryMouse.pressed ? Theme.cSurface2 : Theme.cSurface
-            border.width: 1; border.color: Theme.cBorderHi
-            Text {
+            visible: emptyState.showRetry
+            width: retryRow.width + 26
+            height: 26
+            radius: 13
+            color: retryMouse.pressed ? Theme.withAlpha(Theme.primary, 0.22) : Theme.cSurface
+            border.width: 1
+            border.color: retryMouse.pressed ? Theme.primary : Theme.cBorderHi
+            scale: retryMouse.pressed ? 0.94 : 1.0
+            Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+            Row {
+                id: retryRow
                 anchors.centerIn: parent
-                text: "点击重试"
-                color: Theme.cRedSoft
-                font.pixelSize: Theme.fsSub
-                font.family: Theme.fontFamily
-                font.hintingPreference: Theme.textHinting
-                renderType: Theme.textRender
+                spacing: 4
+                AppIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 11
+                    name: "refresh-cw"
+                    color: Theme.cRedSoft
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "重新加载"
+                    color: Theme.cRedSoft
+                    font.pixelSize: Theme.fsSub
+                    font.weight: Font.Medium
+                    font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
+                    renderType: Theme.textRender
+                }
             }
             MouseArea {
                 id: retryMouse
                 anchors.fill: parent
+                anchors.margins: -4
                 onClicked: page.reload()
             }
         }

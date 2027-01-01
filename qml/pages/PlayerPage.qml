@@ -2,11 +2,12 @@ import QtQuick 2.12
 import "../components"
 import "../components/Format.js" as Fmt
 
-// 播放页 v3.5：唱片 + 歌曲信息 + 可滚动歌词 + 进度条（可拖动） + 控制栏。
-// · 歌词：多行滚动视口，当前句居中高亮（原文 + 翻译），可上下拖动浏览，松手 2.6s 后自动回到当前句；
-//   点击任意一句歌词可跳到该句时间点；开场前首句置灰预告。
+// 播放页 v3.6：唱片 + 歌曲信息 + 可滚动歌词 + 进度条（可拖动） + 系统风格控制栏 + 定时关机入口。
+// · 歌词：多行滚动视口，当前句居中高亮（14px 加粗）+ 翻译，前后句灰色上下文（12px）；
+//   可上下拖动浏览，松手 2.6s 后自动回到当前句；点击任意一句歌词可跳到该句时间点。
 // · 进度：内嵌 FFmpeg 引擎约 250ms 上报真实进度；按住进度条拖动预览时间，松手才真正 seek。
-// · 顶部：状态（正在播放 / 已暂停 / 加载中 / 播放出错）+ 下载 / 音质胶囊 + 评论 + 喜欢。
+// · 控制：上一首 / 播放暂停（红色圆钮）/ 下一首沿用系统播放页样式，左右为循环、队列与定时关机。
+// · 顶部：返回 / 状态 / 定时关机 / 下载·音质胶囊 / 评论 / 喜欢。
 Rectangle {
     id: playerPage
     objectName: "player"
@@ -22,6 +23,7 @@ Rectangle {
     signal commentClicked()
     signal likeClicked()
     signal repeatToggled()
+    signal timerClicked()
     signal downloadRequested(var song, bool withLyrics)
     signal upgradeRequested(var song)
     signal downloadPauseToggled()
@@ -56,6 +58,10 @@ Rectangle {
     property bool downloadPaused: false
     property string downloadedLevel: ""
     property var pathResolver: null
+
+    // 定时关机状态（由 main.qml 注入）
+    property bool timerActive: false
+    property string timerText: ""
 
     // 进度拖动
     property bool seekDragging: false
@@ -175,7 +181,7 @@ Rectangle {
         lyricScrollAnim.stop()
         lyricScrollAnim.from = lyricList.contentY
         lyricScrollAnim.to = target
-        lyricScrollAnim.duration = Math.min(300, Math.max(140, Math.abs(target - lyricList.contentY) * 2.2))
+        lyricScrollAnim.duration = Math.min(280, Math.max(140, Math.abs(target - lyricList.contentY) * 2.1))
         lyricScrollAnim.start()
     }
 
@@ -184,7 +190,15 @@ Rectangle {
         lyricResumeTimer.stop()
     }
     onVisibleChanged: {
-        if (visible) Qt.callLater(function() { playerPage.centerLyric(false) })
+        if (visible) {
+            // 唱片轻微入场
+            discWrap.scale = 0.86
+            discWrap.opacity = 0.3
+            discEnter.restart()
+            Qt.callLater(function() { playerPage.centerLyric(false) })
+        } else {
+            discEnter.stop()
+        }
     }
 
     Connections {
@@ -217,6 +231,19 @@ Rectangle {
         duration: 220
         easing.type: Easing.OutCubic
     }
+    ParallelAnimation {
+        id: discEnter
+        NumberAnimation {
+            target: discWrap; property: "scale"
+            from: 0.86; to: 1.0
+            duration: 260; easing.type: Easing.OutCubic
+        }
+        NumberAnimation {
+            target: discWrap; property: "opacity"
+            from: 0.3; to: 1.0
+            duration: 200; easing.type: Easing.OutQuad
+        }
+    }
 
     // ── 背景：封面暗化 + 渐变光效 ──
     Image {
@@ -237,9 +264,9 @@ Rectangle {
         smooth: false
     }
 
-    // ── 顶栏（26px）：返回 / 播放状态 / 下载·音质 / 评论 / 喜欢 ──
+    // ── 顶栏（22px）：返回 / 状态 / 定时关机 / 下载·音质 / 评论 / 喜欢 ──
     Rectangle {
-        x: 4; y: 2; width: 28; height: 22; radius: 11
+        x: 4; y: 1; width: 28; height: 22; radius: 11
         color: backMouse.pressed ? Theme.withAlpha(Theme.primary, 0.20) : Theme.bgSecondary
         border.width: 1
         border.color: backMouse.pressed ? Theme.primary : Theme.border
@@ -254,7 +281,7 @@ Rectangle {
         }
     }
     Text {
-        x: 38; y: 2; height: 22
+        x: 38; y: 1; width: 48; height: 22
         verticalAlignment: Text.AlignVCenter
         text: playerPage.stateLabel
         color: playerPage.playState === "error" ? Theme.error
@@ -264,12 +291,47 @@ Rectangle {
         font.family: Theme.fontFamily
         font.hintingPreference: Theme.textHinting
         renderType: Theme.textRender
+        elide: Text.ElideRight
+        maximumLineCount: 1
+    }
+
+    // 定时关机入口（已开启时高亮 + 红点提示）
+    Rectangle {
+        id: timerBtn
+        x: 90; y: 1; width: 24; height: 22; radius: 11
+        color: playerPage.timerActive ? Theme.cRedTint
+               : (timerMouse.pressed ? Theme.withAlpha(Theme.primary, 0.20) : Theme.bgSecondary)
+        border.width: 1
+        border.color: playerPage.timerActive ? Theme.cRedLine
+                      : (timerMouse.pressed ? Theme.primary : Theme.border)
+        scale: timerMouse.pressed ? 0.92 : 1.0
+        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+        AppIcon {
+            anchors.centerIn: parent
+            size: 13
+            name: "clock-3"
+            color: playerPage.timerActive ? Theme.cRedSoft : Theme.cSub
+        }
+        Rectangle {
+            visible: playerPage.timerActive
+            x: 17; y: 1; width: 5; height: 5; radius: 2.5
+            color: Theme.cRedHi
+            border.width: 1
+            border.color: Theme.bgSecondary
+        }
+        MouseArea {
+            id: timerMouse
+            anchors.fill: parent
+            anchors.margins: -5
+            onClicked: playerPage.timerClicked()
+        }
     }
 
     // 喜欢
     Rectangle {
         id: likeBtn
-        x: 290; y: 2; width: 26; height: 22; radius: 11
+        x: 290; y: 1; width: 26; height: 22; radius: 11
         color: playerPage.liked ? Theme.cRedTint : Theme.bgSecondary
         border.width: 1
         border.color: playerPage.liked ? Theme.cRedLine : Theme.border
@@ -293,7 +355,7 @@ Rectangle {
         id: commentPill
         anchors.right: likeBtn.left
         anchors.rightMargin: 5
-        y: 2; height: 22; radius: 11
+        y: 1; height: 22; radius: 11
         width: commentRow.width + 16
         color: commentMouse.pressed ? Theme.withAlpha(Theme.primary, 0.20) : Theme.bgSecondary
         border.width: 1
@@ -328,7 +390,7 @@ Rectangle {
         visible: playerPage.hasSong
         anchors.right: commentPill.left
         anchors.rightMargin: 5
-        y: 2; height: 22; radius: 11
+        y: 1; height: 22; radius: 11
         width: dlRow.width + 14
         color: playerPage.downloadBusy ? Theme.cRedTint
                : (playerPage.cached ? Theme.cGreenBg : Theme.cRedTint)
@@ -353,7 +415,8 @@ Rectangle {
             Text {
                 id: dlText
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, 88)
+                // 为左侧状态与定时按钮留出空间，长文本省略
+                width: Math.min(implicitWidth, 70)
                 text: playerPage.downloadPillText
                 color: playerPage.downloadBusy ? Theme.cRedSoft
                        : (playerPage.cached ? Theme.cGreen : Theme.cRedSoft)
@@ -377,45 +440,47 @@ Rectangle {
         }
     }
 
-    // ── 黑胶唱片（64px）──
-    Rectangle { x: 4; y: 40; width: 72; height: 72; radius: 36; color: "#1FE0453C" }
+    // ── 黑胶唱片（64px，轻微入场动画）──
+    Rectangle { x: 4; y: 39; width: 72; height: 72; radius: 36; color: "#1FE0453C" }
     Item {
-        id: disc
-        x: 8; y: 44; width: 64; height: 64
-
-        Rectangle {
-            anchors.fill: parent; radius: 32
-            color: "#0C0E14"; border.width: 1; border.color: "#303546"
-        }
-        CoverArt {
-            anchors.centerIn: parent
-            width: 52; height: 52; circular: true; radius: 26
-            source: playerPage.hasSong && playerPage.currentSong.cover ? playerPage.currentSong.cover : ""
-            active: playerPage.visible
-            showPlaceholder: false
-            fallbackA: "#D8493F"; fallbackB: "#6E1414"
-        }
-        Rectangle { anchors.centerIn: parent; width: 60; height: 60; radius: 30; color: "transparent"; border.width: 1; border.color: "#1CFFFFFF" }
-        Rectangle { anchors.centerIn: parent; width: 55; height: 55; radius: 27.5; color: "transparent"; border.width: 1; border.color: "#12FFFFFF" }
-        Rectangle {
-            anchors.centerIn: parent
-            width: 8; height: 8; radius: 4
-            color: Theme.cBg; border.width: 2; border.color: "#3E4456"
-        }
-
-        RotationAnimation on rotation {
-            running: playerPage.visible && playerPage.playing
-            loops: Animation.Infinite
-            from: 0
-            to: 360
-            duration: 20000
-            easing.type: Easing.Linear
+        id: discWrap
+        x: 8; y: 43; width: 64; height: 64
+        Item {
+            id: disc
+            anchors.fill: parent
+            Rectangle {
+                anchors.fill: parent; radius: 32
+                color: "#0C0E14"; border.width: 1; border.color: "#303546"
+            }
+            CoverArt {
+                anchors.centerIn: parent
+                width: 52; height: 52; circular: true; radius: 26
+                source: playerPage.hasSong && playerPage.currentSong.cover ? playerPage.currentSong.cover : ""
+                active: playerPage.visible
+                showPlaceholder: false
+                fallbackA: "#D8493F"; fallbackB: "#6E1414"
+            }
+            Rectangle { anchors.centerIn: parent; width: 60; height: 60; radius: 30; color: "transparent"; border.width: 1; border.color: "#1CFFFFFF" }
+            Rectangle { anchors.centerIn: parent; width: 55; height: 55; radius: 27.5; color: "transparent"; border.width: 1; border.color: "#12FFFFFF" }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 8; height: 8; radius: 4
+                color: Theme.cBg; border.width: 2; border.color: "#3E4456"
+            }
+            RotationAnimation on rotation {
+                running: playerPage.visible && playerPage.playing
+                loops: Animation.Infinite
+                from: 0
+                to: 360
+                duration: 20000
+                easing.type: Easing.Linear
+            }
         }
     }
 
     // 唱臂（贴在唱片右上，收起/播放两档角度）
     Item {
-        x: 60; y: 28; width: 22; height: 40
+        x: 60; y: 27; width: 22; height: 40
         Rectangle { width: 8; height: 8; radius: 4; color: "#2A2E3A"; border.width: 1; border.color: "#4A5062" }
         Item {
             id: tonearm
@@ -430,8 +495,8 @@ Rectangle {
 
     // ── 歌曲信息 ──
     Text {
-        x: 84; y: 27
-        width: 230; height: 18
+        x: 80; y: 21
+        width: 236; height: 17
         verticalAlignment: Text.AlignVCenter
         text: playerPage.songTitle
         color: playerPage.hasSong ? Theme.cBright : Theme.cSub
@@ -444,8 +509,8 @@ Rectangle {
         maximumLineCount: 1
     }
     Text {
-        x: 84; y: 45
-        width: 230 - (playerPage.showSq ? 26 : 0)
+        x: 80; y: 38
+        width: 236 - (playerPage.showSq ? 26 : 0)
         height: 12
         verticalAlignment: Text.AlignVCenter
         text: playerPage.songArtistLine
@@ -459,7 +524,7 @@ Rectangle {
     }
     Rectangle {
         visible: playerPage.showSq
-        x: 84 + 230 - 22; y: 45; width: 22; height: 13; radius: 4
+        x: 294; y: 38; width: 22; height: 13; radius: 4
         color: Theme.cGoldBg; border.width: 1; border.color: Theme.cGoldLine
         Text {
             anchors.centerIn: parent
@@ -473,20 +538,20 @@ Rectangle {
         }
     }
 
-    // ── 滚动歌词视口 ──
+    // ── 滚动歌词视口（加大字号，当前句 14px 加粗 + 翻译，上下文 12px）──
     ListView {
         id: lyricList
-        x: 84; y: 59
-        width: 230; height: 66
+        x: 80; y: 50
+        width: 236; height: 69
         clip: true
         model: playerPage.displayLines
         spacing: 0
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: 2800
         maximumFlickVelocity: 1600
-        cacheBuffer: 200
-        header: Item { width: 1; height: 20 }
-        footer: Item { width: 1; height: 20 }
+        cacheBuffer: 220
+        header: Item { width: 1; height: 18 }
+        footer: Item { width: 1; height: 18 }
         visible: playerPage.placeholderText === ""
 
         onMovementStarted: {
@@ -506,14 +571,17 @@ Rectangle {
         delegate: Item {
             id: lineItem
             width: lyricList.width
-            height: lineColumn.height + 8
             readonly property bool current: index === playerPage.effectiveIndex
+            readonly property int textLen: String(modelData.text || "").length
+            readonly property int mainSize: current ? (textLen > 34 ? 13 : 14)
+                                                    : (textLen > 36 ? 11 : 12)
+            height: lineColumn.height + 4
 
             Column {
                 id: lineColumn
-                y: 4
+                y: 2
                 width: parent.width
-                spacing: 1
+                spacing: 2
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
@@ -521,7 +589,7 @@ Rectangle {
                     color: lineItem.current
                            ? (playerPage.lyricStarted ? Theme.cBright : Theme.cSub)
                            : Theme.cOff
-                    font.pixelSize: lineItem.current ? 12 : 11
+                    font.pixelSize: lineItem.mainSize
                     font.weight: lineItem.current
                                 ? (playerPage.lyricStarted ? Font.DemiBold : Font.Medium)
                                 : Font.Normal
@@ -531,7 +599,7 @@ Rectangle {
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
-                    lineHeight: 1.05
+                    lineHeight: 1.15
                 }
                 Text {
                     visible: lineItem.current && !!modelData.trans && modelData.trans !== ""
@@ -539,13 +607,14 @@ Rectangle {
                     horizontalAlignment: Text.AlignHCenter
                     text: modelData.trans || ""
                     color: Theme.cSub
-                    font.pixelSize: Theme.fsCap
+                    font.pixelSize: Theme.fsSub
                     font.family: Theme.fontFamily
                     font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
                     wrapMode: Text.NoWrap
                     elide: Text.ElideRight
                     maximumLineCount: 1
+                    lineHeight: 1.0
                 }
             }
             MouseArea {
@@ -560,13 +629,13 @@ Rectangle {
     // 无歌词 / 加载中 / 未下载 / 播放出错占位
     Text {
         visible: playerPage.placeholderText !== ""
-        x: 84; y: 59; width: 230; height: 66
+        x: 80; y: 50; width: 236; height: 69
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignHCenter
         text: playerPage.placeholderText
         color: playerPage.lyricError ? Theme.error
                : (playerPage.hasSong ? Theme.cSub : Theme.cOff)
-        font.pixelSize: Theme.fsSub
+        font.pixelSize: Theme.fsBody
         font.weight: playerPage.lyricLoading ? Font.Normal : Font.Medium
         font.family: Theme.fontFamily
         font.hintingPreference: Theme.textHinting
@@ -578,7 +647,7 @@ Rectangle {
 
     // ── 进度条（可点按 / 拖动）──
     Text {
-        x: 10; y: 124; width: 30; height: 16
+        x: 10; y: 118; width: 32; height: 13
         verticalAlignment: Text.AlignVCenter
         text: playerPage.fmtTime(playerPage.displayPosition)
         color: playerPage.seekDragging ? Theme.cBright : Theme.cSub
@@ -589,7 +658,7 @@ Rectangle {
     }
     Item {
         id: progressTrack
-        x: 42; y: 124; width: 236; height: 16
+        x: 42; y: 118; width: 236; height: 14
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width; height: 3; radius: 1.5
@@ -625,8 +694,8 @@ Rectangle {
             anchors.fill: parent
             anchors.leftMargin: -4
             anchors.rightMargin: -4
-            anchors.topMargin: -2
-            anchors.bottomMargin: -2
+            anchors.topMargin: -3
+            anchors.bottomMargin: -3
             enabled: playerPage.canSeek
             onPressed: {
                 if (playerPage.durationMs > 0) {
@@ -654,7 +723,7 @@ Rectangle {
         }
     }
     Text {
-        x: 280; y: 124; width: 30; height: 16
+        x: 280; y: 118; width: 32; height: 13
         verticalAlignment: Text.AlignVCenter
         horizontalAlignment: Text.AlignRight
         text: playerPage.durationMs > 0 ? playerPage.fmtTime(playerPage.durationMs) : "--:--"
@@ -665,38 +734,52 @@ Rectangle {
         renderType: Theme.textRender
     }
 
-    // ── 底部控制栏 ──
+    // ── 底部控制栏（系统播放页样式：红色圆钮 + 实心白色上一首 / 下一首）──
     // 循环
-    AppIcon {
-        x: 21; y: 146; size: 18
-        name: "repeat"
-        color: playerPage.repeatAll ? Theme.cRedSoft : Theme.cSub
-        opacity: repeatMouse.pressed ? 0.6 : 1.0
-    }
-    MouseArea {
-        id: repeatMouse
-        x: 12; y: 139; width: 36; height: 30
-        onClicked: playerPage.repeatToggled()
+    Item {
+        x: 10; y: 135; width: 36; height: 34
+        AppIcon {
+            x: 9; y: 8
+            size: 18
+            name: "repeat"
+            color: playerPage.repeatAll ? Theme.cRedSoft : Theme.cSub
+            opacity: repeatMouse.pressed ? 0.6 : 1.0
+        }
+        MouseArea {
+            id: repeatMouse
+            anchors.fill: parent
+            onClicked: playerPage.repeatToggled()
+        }
     }
 
     // 上一首
-    AppIcon {
-        x: 72; y: 145; size: 20; name: "skip-back"; color: Theme.cText
-        opacity: prevMouse.pressed ? 0.6 : 1.0
-    }
-    MouseArea {
-        id: prevMouse
-        x: 64; y: 139; width: 36; height: 30
-        onClicked: playerPage.prevClicked()
+    Item {
+        id: prevBtn
+        x: 62; y: 133; width: 40; height: 36
+        scale: prevMouse.pressed ? 0.88 : 1.0
+        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+        AppIcon {
+            anchors.centerIn: parent
+            size: 26
+            name: "skip-back"
+            color: Theme.cBright
+            filled: true
+            opacity: prevMouse.pressed ? 0.72 : 1.0
+        }
+        MouseArea {
+            id: prevMouse
+            anchors.fill: parent
+            onClicked: playerPage.prevClicked()
+        }
     }
 
     // 播放 / 暂停（加载中显示旋转指示）
     Rectangle {
-        x: 142; y: 138; width: 36; height: 36; radius: 18
+        x: 139; y: 131; width: 42; height: 42; radius: 21
         color: "#22E0453C"
     }
     Rectangle {
-        x: 145; y: 141; width: 30; height: 30; radius: 15
+        x: 142; y: 134; width: 36; height: 36; radius: 18
         gradient: Gradient {
             GradientStop { position: 0.0; color: "#F25F55" }
             GradientStop { position: 1.0; color: "#C2332C" }
@@ -708,7 +791,7 @@ Rectangle {
             id: playIcon
             anchors.centerIn: parent
             anchors.horizontalCenterOffset: playerPage.playing || playerPage.playState === "loading" ? 0 : 1
-            size: 13
+            size: 15
             visible: playerPage.playState !== "loading"
             name: playerPage.playing ? "pause" : "play"
             color: "#FFFFFF"
@@ -718,7 +801,7 @@ Rectangle {
             id: loadingIcon
             anchors.centerIn: parent
             visible: playerPage.playState === "loading"
-            size: 14
+            size: 16
             name: "loader-circle"
             color: "#FFFFFF"
             RotationAnimation on rotation {
@@ -733,29 +816,45 @@ Rectangle {
     }
     MouseArea {
         id: playMouse
-        x: 138; y: 136; width: 44; height: 38
+        x: 137; y: 132; width: 46; height: 40
         onClicked: playerPage.playPauseClicked()
     }
 
     // 下一首
-    AppIcon {
-        x: 228; y: 145; size: 20; name: "skip-forward"; color: Theme.cText
-        opacity: nextMouse.pressed ? 0.6 : 1.0
-    }
-    MouseArea {
-        id: nextMouse
-        x: 220; y: 139; width: 36; height: 30
-        onClicked: playerPage.nextClicked()
+    Item {
+        id: nextBtn
+        x: 218; y: 133; width: 40; height: 36
+        scale: nextMouse.pressed ? 0.88 : 1.0
+        Behavior on scale { NumberAnimation { duration: Theme.animFast; easing.type: Easing.OutCubic } }
+        AppIcon {
+            anchors.centerIn: parent
+            size: 26
+            name: "skip-forward"
+            color: Theme.cBright
+            filled: true
+            opacity: nextMouse.pressed ? 0.72 : 1.0
+        }
+        MouseArea {
+            id: nextMouse
+            anchors.fill: parent
+            onClicked: playerPage.nextClicked()
+        }
     }
 
     // 队列
-    AppIcon {
-        x: 281; y: 146; size: 18; name: "list"; color: Theme.cSub
-        opacity: queueMouse.pressed ? 0.6 : 1.0
-    }
-    MouseArea {
-        id: queueMouse
-        x: 272; y: 139; width: 36; height: 30
-        onClicked: playerPage.queueClicked()
+    Item {
+        x: 274; y: 135; width: 36; height: 34
+        AppIcon {
+            x: 9; y: 8
+            size: 18
+            name: "list"
+            color: Theme.cSub
+            opacity: queueMouse.pressed ? 0.6 : 1.0
+        }
+        MouseArea {
+            id: queueMouse
+            anchors.fill: parent
+            onClicked: playerPage.queueClicked()
+        }
     }
 }

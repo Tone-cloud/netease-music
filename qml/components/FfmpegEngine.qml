@@ -21,6 +21,9 @@ Item {
     // 播放进度（约 250ms 一次）与时长（毫秒），用于歌词与界面按真实进度同步
     signal positionChanged(real ms)
     signal durationChanged(real ms)
+    // 引擎真实播放状态：0=Stopped 1=Playing 2=Paused 3=Loading
+    // （重新播放同一路径时 source 属性不变，必须靠该信号把状态重新同步给页面与系统面板）
+    signal playbackStateChanged(int state)
 
     function toUrl(p) {
         var s = String(p || "")
@@ -78,6 +81,9 @@ Item {
 
     function errorString() { return vp.errorString || "" }
 
+    // 供低频兜底轮询读取的原始状态（见 playbackStateChanged）
+    function rawPlaybackState() { return Number(vp.playbackState) }
+
     FP.VideoPlayer {
         id: vp
         width: 1
@@ -86,6 +92,7 @@ Item {
         autoPlay: false
         progressBarEnabled: false
         onEndOfMedia: engine.finished()
+        onPlaybackStateChanged: engine.playbackStateChanged(Number(vp.playbackState))
         onPositionChanged: {
             var p = Number(vp.position)
             if (!isFinite(p) || p < 0) p = 0

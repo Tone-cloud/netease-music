@@ -47,6 +47,7 @@ Rectangle {
         function onErrorOccurred(message) { root.handleFfmpegError(message) }
         function onPositionChanged(ms) { if (root.usingFfmpeg) root.applyPlaybackPosition(ms) }
         function onDurationChanged(ms) { if (root.usingFfmpeg && ms > 0) root.playDuration = ms }
+        function onPlaybackStateChanged(state) { root.handleEnginePlaybackState(state) }
     }
 
     // PenMods 媒体会话（系统下拉面板音乐控制区）：面板上的上一首 / 下一首走插件队列逻辑
@@ -67,6 +68,8 @@ Rectangle {
     property string currentPage: "home"
     property var pageStack: []
     property bool _animating: false
+    property var _pendingNav: null
+    property bool _navForward: true
     property bool loginCheckInProgress: false
     property var pageStateCache: ({})
 
@@ -190,43 +193,60 @@ Rectangle {
         }
     }
 
+    // ── 页面路由：先退场（当前页滑动淡出）再切换页面入场，转场更连贯 ──
     function navigateTo(page, props) {
         if (_animating) return
-        var newStack = pageStack.slice(0)
-        savePageState(currentPage, capturePageState(currentPage))
-        newStack.push({ page: currentPage, props: captureProps(currentPage) })
-        pageStack = newStack
-        applyProps(page, props || {})
-        if (!props || Object.keys(props).length === 0) restorePageState(page)
-        _animating = true
-        currentPage = page
-        // playlist 页首次创建由 Loader.onLoaded 加载；同页切换由 onPlaylistIdChanged 加载
-        pageTransition.restart()
-        animGuardTimer.restart()
+        _pendingNav = { kind: "push", page: page, props: props || null }
+        startPageNav(true)
     }
 
     function goBack() {
         if (_animating) return
-        if (pageStack.length > 0) {
-            var newStack = pageStack.slice(0)
-            var prev = newStack.pop()
-            var prevPage = prev && prev.page ? prev.page : currentPage
-            savePageState(currentPage, capturePageState(currentPage))
-            if (prev && prev.props) applyProps(prevPage, prev.props)
-            restorePageState(prevPage)
-            _animating = true
-            currentPage = prevPage
-            pageStack = newStack
-            pageTransitionBack.restart()
-            animGuardTimer.restart()
-        } else if (currentPage !== "home") {
-            savePageState(currentPage, capturePageState(currentPage))
-            _animating = true
-            currentPage = "home"
-            pageTransitionBack.restart()
-            animGuardTimer.restart()
+        if (pageStack.length > 0 || currentPage !== "home") {
+            _pendingNav = { kind: "pop" }
+            startPageNav(false)
         } else {
             backButtonClicked()
+        }
+    }
+
+    function startPageNav(forward) {
+        _animating = true
+        _navForward = forward
+        pageNavAnim.stop()
+        pageContainer.opacity = 1
+        pageTranslate.x = 0
+        exitSlideAnim.to = forward ? -10 : 12
+        enterSlideAnim.to = 0
+        pageNavAnim.restart()
+        animGuardTimer.restart()
+    }
+
+    // 退场动画结束时真正切换页面状态（避免提前销毁旧页面导致动画中断）
+    function commitPendingNav() {
+        var nav = _pendingNav
+        _pendingNav = null
+        if (nav && nav.kind === "push") {
+            savePageState(currentPage, capturePageState(currentPage))
+            var newStack = pageStack.slice(0)
+            newStack.push({ page: currentPage, props: captureProps(currentPage) })
+            pageStack = newStack
+            applyProps(nav.page, nav.props || {})
+            if (!nav.props || Object.keys(nav.props).length === 0) restorePageState(nav.page)
+            currentPage = nav.page
+        } else if (nav && nav.kind === "pop") {
+            savePageState(currentPage, capturePageState(currentPage))
+            if (pageStack.length > 0) {
+                var st = pageStack.slice(0)
+                var prev = st.pop()
+                var prevPage = prev && prev.page ? prev.page : currentPage
+                if (prev && prev.props) applyProps(prevPage, prev.props)
+                restorePageState(prevPage)
+                currentPage = prevPage
+                pageStack = st
+            } else if (currentPage !== "home") {
+                currentPage = "home"
+            }
         }
     }
 
@@ -238,29 +258,62 @@ Rectangle {
         transform: Translate { id: pageTranslate; x: 0 }
 
         SequentialAnimation {
-            id: pageTransition
-            ScriptAction { script: { pageContainer.opacity = 1; pageTranslate.x = 12 } }
+            id: pageNavAnim
             ParallelAnimation {
-                NumberAnimation { target: pageContainer; property: "opacity"; from: 0.94; to: 1; duration: 140; easing.type: Easing.OutQuad }
-                NumberAnimation { target: pageTranslate; property: "x"; from: 12; to: 0; duration: 140; easing.type: Easing.OutCubic }
+                NumberAnimation {
+                    id: exitOpacityAnim
+                    target: pageContainer; property: "opacity"
+                    to: 0.0
+                    duration: 70
+                    easing.type: Easing.InQuad
+                }
+                NumberAnimation {
+                    id: exitSlideAnim
+                    target: pageTranslate; property: "x"
+                    to: -10
+                    duration: 70
+                    easing.type: Easing.InQuad
+                }
             }
-            onFinished: root._animating = false
+            ScriptAction {
+                script: {
+                    root.commitPendingNav()
+                    pageContainer.opacity = 0.0
+                    pageTranslate.x = root._navForward ? 12 : -12
+                }
+            }
+            ParallelAnimation {
+                NumberAnimation {
+                    target: pageContainer; property: "opacity"
+                    to: 1.0
+                    duration: 180
+                    easing.type: Easing.OutCubic
+                }
+                NumberAnimation {
+                    id: enterSlideAnim
+                    target: pageTranslate; property: "x"
+                    to: 0
+                    duration: 180
+                    easing.type: Easing.OutCubic
+                }
+            }
+            onFinished: {
+                animGuardTimer.stop()
+                root._animating = false
+            }
         }
 
         Timer {
             id: animGuardTimer
-            interval: 400
-            onTriggered: root._animating = false
-        }
-
-        SequentialAnimation {
-            id: pageTransitionBack
-            ScriptAction { script: { pageContainer.opacity = 1; pageTranslate.x = -12 } }
-            ParallelAnimation {
-                NumberAnimation { target: pageContainer; property: "opacity"; from: 0.94; to: 1; duration: 140; easing.type: Easing.OutQuad }
-                NumberAnimation { target: pageTranslate; property: "x"; from: -12; to: 0; duration: 140; easing.type: Easing.OutCubic }
+            interval: 650
+            onTriggered: {
+                if (!root._animating) return
+                pageNavAnim.stop()
+                if (root._pendingNav !== null) root.commitPendingNav()
+                pageContainer.opacity = 1
+                pageTranslate.x = 0
+                root._animating = false
             }
-            onFinished: root._animating = false
         }
 
         // ── 首页（推荐 / 发现）──
@@ -385,6 +438,8 @@ Rectangle {
                     downloadProgress: root.transferProgress
                     downloadSpeed: root.transferSpeed
                     downloadPaused: root.transferPaused
+                    timerActive: root.shutdownActive
+                    timerText: root.shutdownRemainingText
                     downloadedLevel: {
                         root.downloadTick
                         if (!root.currentSong) return ""
@@ -405,6 +460,7 @@ Rectangle {
                     onUpgradeRequested: function(song) { root.requestSongDownload(song, true, true) }
                     onDownloadPauseToggled: root.togglePauseDownload()
                     onQueueClicked: root.queueVisible = true
+                    onTimerClicked: root.openTimerSheet()
                     onSeekRequested: function(ms) { root.seekTo(ms) }
                 }
             }
@@ -527,6 +583,133 @@ Rectangle {
         id: qualitySheet
         onSelected: function(level) { root.onQualitySelected(level) }
         onCancelled: root.qualityMode = ""
+    }
+
+    // ── 定时关机弹层（实际计时与关机由宿主 musicPlayer 执行，退出插件页仍生效）──
+    TimerSheet {
+        id: timerSheet
+        active: root.shutdownActive
+        minutes: root.shutdownMinutes
+        remainingText: root.shutdownRemainingText
+        supported: root.shutdownSupported
+        onDurationSelected: function(mins) { root.setShutdownTimer(mins) }
+        onCancelRequested: root.cancelShutdownTimer()
+    }
+
+    // ── 定时关机状态 ──
+    property bool shutdownSupported: false
+    property bool shutdownActive: false
+    property int shutdownMinutes: 0
+    property real shutdownEndAt: 0
+    property real shutdownRemainingMs: 0
+    readonly property string shutdownRemainingText: {
+        if (!root.shutdownActive) return ""
+        if (root.shutdownMinutes <= 0) return "播放结束"
+        var total = Math.max(0, Math.ceil(root.shutdownRemainingMs / 1000))
+        var h = Math.floor(total / 3600)
+        var m = Math.floor((total % 3600) / 60)
+        var s = total % 60
+        var mm = (m < 10 ? "0" : "") + m
+        var ss = (s < 10 ? "0" : "") + s
+        return h > 0 ? (h + ":" + mm + ":" + ss) : (mm + ":" + ss)
+    }
+
+    Timer {
+        id: shutdownTick
+        interval: 500
+        repeat: true
+        running: root.shutdownActive
+        onTriggered: root.tickShutdownTimer()
+    }
+
+    Connections {
+        target: (typeof musicPlayer !== "undefined" && musicPlayer !== null) ? musicPlayer : null
+        function onShutdownTimerChanged() { root.syncShutdownFromHost(true) }
+    }
+
+    function hostMusicPlayer() {
+        if (typeof musicPlayer === "undefined" || musicPlayer === null) return null
+        return musicPlayer
+    }
+
+    function refreshShutdownSupport() {
+        var mp = root.hostMusicPlayer()
+        root.shutdownSupported = !!(mp && typeof mp.setShutdownTimerMinutes === "function"
+                                        && typeof mp.cancelShutdownTimer === "function")
+        if (!root.shutdownSupported) {
+            root.clearShutdownState()
+            return
+        }
+        root.syncShutdownFromHost(false)
+    }
+
+    function clearShutdownState() {
+        root.shutdownActive = false
+        root.shutdownMinutes = 0
+        root.shutdownEndAt = 0
+        root.shutdownRemainingMs = 0
+    }
+
+    // keepDeadline=true 表示宿主信号由本插件操作触发，保留本地精确倒计时；
+    // false 表示首次同步 / 外部改动（如系统播放页开启），按当前时间估算截止点。
+    function syncShutdownFromHost(keepDeadline) {
+        var mp = root.hostMusicPlayer()
+        if (!mp) { root.clearShutdownState(); return }
+        var enabled = mp.shutdownTimerEnabled === true
+        var mins = Number(mp.shutdownTimerMinutes || 0)
+        if (!enabled) { root.clearShutdownState(); return }
+        var same = root.shutdownActive && root.shutdownMinutes === mins && root.shutdownEndAt > 0
+        root.shutdownActive = true
+        root.shutdownMinutes = mins
+        if (!keepDeadline || !same) {
+            root.shutdownEndAt = Date.now() + mins * 60000
+            root.shutdownRemainingMs = Math.max(0, root.shutdownEndAt - Date.now())
+        }
+    }
+
+    function openTimerSheet() {
+        if (!root.shutdownSupported) {
+            root.showToast("当前系统不支持定时关机")
+            return
+        }
+        root.syncShutdownFromHost(!root.shutdownActive)
+        timerSheet.open()
+    }
+
+    function setShutdownTimer(mins) {
+        var m = Math.round(Number(mins) || 0)
+        if (m <= 0) return
+        var mp = root.hostMusicPlayer()
+        if (!mp || typeof mp.setShutdownTimerMinutes !== "function") {
+            root.showToast("当前系统不支持定时关机")
+            return
+        }
+        root.shutdownActive = true
+        root.shutdownMinutes = m
+        root.shutdownEndAt = Date.now() + m * 60000
+        root.shutdownRemainingMs = m * 60000
+        mp.setShutdownTimerMinutes(m)
+        root.showToast("已设置 " + m + " 分钟后关机")
+    }
+
+    function cancelShutdownTimer() {
+        var mp = root.hostMusicPlayer()
+        if (mp) {
+            if (typeof mp.cancelShutdownTimer === "function") mp.cancelShutdownTimer()
+            if (mp.shutdownAfterPlaylist === true) mp.shutdownAfterPlaylist = false
+        }
+        root.clearShutdownState()
+        root.showToast("已取消定时关机")
+    }
+
+    function tickShutdownTimer() {
+        if (!root.shutdownActive) return
+        var mp = root.hostMusicPlayer()
+        if (mp && mp.shutdownTimerEnabled !== true) {
+            root.clearShutdownState()
+            return
+        }
+        root.shutdownRemainingMs = Math.max(0, root.shutdownEndAt - Date.now())
     }
 
     // ── 启动后端 ──
@@ -961,13 +1144,10 @@ Rectangle {
         }
     }
 
-    function handleSourceChanged() {
-        var src = String(player.source || "")
-        if (src === "") return
-        root.playState = "playing"
-        root.playStatus = "正在播放"
-        // 切歌（插件内 / 系统面板 / 外部引擎）后，按实际播放路径同步当前歌曲与队列下标
-        var norm = src.replace(/\\/g, "/")
+    // 按播放源路径匹配当前歌曲与队列下标（插件内 / 系统面板 / 退出重进后切歌均走这里）
+    function matchSongToSource(src) {
+        var norm = String(src || "").replace(/\\/g, "/")
+        if (norm === "") return
         var i
         for (i = 0; i < root.playlist.length; ++i) {
             var p = root.ensureSongPath(root.playlist[i])
@@ -976,7 +1156,6 @@ Rectangle {
                     root.currentIndex = i
                     root.currentSong = root.playlist[i]
                 }
-                root.syncMediaSession()
                 return
             }
         }
@@ -989,14 +1168,60 @@ Rectangle {
                     localPath: f.path, localLrcPath: f.lrcPath || "", hasLrc: f.hasLrc,
                     downloaded: true, level: f.level || "", isLocal: false
                 }
-                root.playlist = [song]
-                root.currentIndex = 0
-                root.currentSong = song
-                root.syncMediaSession()
+                if (!root.currentSong || String(root.currentSong.id) !== String(song.id)
+                        || root.isLocalSong(root.currentSong)) {
+                    root.playlist = [song]
+                    root.currentIndex = 0
+                    root.currentSong = song
+                }
                 return
             }
         }
-        root.syncMediaSession()
+    }
+
+    function handleSourceChanged() {
+        var src = String(player.source || "")
+        if (src === "") return
+        // 系统播放器回退模式没有独立的播放状态信号，仍在 source 变化时置为播放中
+        if (!root.usingFfmpeg) {
+            root.playState = "playing"
+            root.playStatus = "正在播放"
+        }
+        root.matchSongToSource(src)
+        if (!root.usingFfmpeg) root.syncMediaSession()
+    }
+
+    // 内嵌 FFmpeg 引擎真实播放状态同步：0=Stopped 1=Playing 2=Paused 3=Loading。
+    // 修复同一路径再次播放（source 未变化）时页面停留「加载中」以及媒体会话停留在「暂停」的问题。
+    function handleEnginePlaybackState(state) {
+        if (!root.usingFfmpeg) return
+        var st = Number(state)
+        if (st === 3) {
+            // Loading：保持加载提示；媒体会话按播放中上报，避免下拉面板显示暂停
+            if (root.playState !== "paused" && root.playState !== "idle" && root.playState !== "error") {
+                if (root.playState !== "loading") {
+                    root.playState = "loading"
+                    root.playStatus = "正在打开歌曲..."
+                }
+                root.syncMediaSession()
+            }
+        } else if (st === 1) {
+            root.matchSongToSource(String(player.source || ""))
+            if (root.playState !== "playing") {
+                root.playState = "playing"
+                root.playStatus = "正在播放"
+            }
+            root.syncMediaSession()
+        } else if (st === 2) {
+            // EOF 时引擎也会先切到 Paused，随后触发 finished 自动续播；这里只同步暂停态
+            if (root.playState === "playing" || root.playState === "loading" || root.playState === "paused") {
+                if (root.playState !== "paused") {
+                    root.playState = "paused"
+                    root.playStatus = "已暂停"
+                }
+                root.syncMediaSession()
+            }
+        }
     }
 
     function hasMediaSession() {
@@ -1026,8 +1251,9 @@ Rectangle {
             if (typeof mediaSession.setLyrics === "function")
                 root.syncMediaLyric(begun)
         }
-        mediaSession.playState = root.playState === "playing" ? 1
-                                : (root.playState === "paused" ? 2 : 0)
+        // loading 期间也上报播放中（音频即将输出），避免系统下拉面板停在暂停态
+        mediaSession.playState = root.playState === "paused" ? 2
+                                : ((root.playState === "playing" || root.playState === "loading") ? 1 : 0)
     }
 
     // 把当前歌词行（及翻译）同步到媒体会话（下拉控制面板显示歌词）；内容不变时不重复下发
@@ -1137,18 +1363,30 @@ Rectangle {
         startPlayback()
     }
 
-    // ── 播放进度轮询 & 歌词同步 ──
+    // ── 播放进度轮询 & 状态兜底 ──
     Timer {
         id: playbackTimer
-        // 内嵌引擎有自己的 positionChanged / finished 信号，这里只做低频状态兜底
+        // 内嵌引擎有独立的 positionChanged / playbackStateChanged 信号，这里只做低频兜底
         interval: root.usingFfmpeg ? 1000 : 500
         repeat: true
-        running: root.playState === "playing" || root.playState === "paused"
+        running: root.playState === "playing" || root.playState === "paused" || root.playState === "loading"
         onTriggered: root.pollPlayback()
     }
 
     function pollPlayback() {
         if (!root.currentSong) return
+        if (root.usingFfmpeg && typeof AudioEngine !== "undefined" && AudioEngine !== null) {
+            // 以引擎真实状态兜底：即使错过信号，也能从 loading 恢复为 playing / paused
+            var raw = AudioEngine.rawPlaybackState ? Number(AudioEngine.rawPlaybackState()) : -1
+            if ((raw === 1 && root.playState !== "playing") || (raw === 2 && root.playState === "playing")) {
+                root.handleEnginePlaybackState(raw)
+            }
+            if (raw === 1 || raw === 2) {
+                var durF = root.playDuration > 0 ? root.playDuration : player.durationMs()
+                if (durF > 0 && durF !== root.playDuration) root.playDuration = durF
+            }
+            return
+        }
         var st = player.hostPlayState()
         var stateChanged = false
         if (st === 0 && root.playState === "paused") {
@@ -1163,13 +1401,9 @@ Rectangle {
         if (st === 0 || st === 1) {
             var dur = player.durationMs()
             if (dur > 0 && dur !== root.playDuration) root.playDuration = dur
-            // 内嵌引擎的进度与歌词已由 positionChanged 实时驱动，避免重复赋值触发重绘
-            if (!root.usingFfmpeg) {
-                var pos = player.positionMs()
-                if (pos >= 0) root.applyPlaybackPosition(pos)
-            }
+            var pos = player.positionMs()
+            if (pos >= 0) root.applyPlaybackPosition(pos)
         }
-        // 仅状态变化时同步媒体会话（进度由宿主自动推进，歌词由 syncMediaLyric 按变化下发）
         if (stateChanged && root.usingFfmpeg) root.syncMediaSession()
     }
 
@@ -1640,5 +1874,8 @@ Rectangle {
         onDismissed: root.clearError()
     }
 
-    Component.onCompleted: startBackend()
+    Component.onCompleted: {
+        refreshShutdownSupport()
+        startBackend()
+    }
 }
