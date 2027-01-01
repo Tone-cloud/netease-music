@@ -1021,13 +1021,46 @@ Rectangle {
         return -1
     }
 
+    // 同一首歌仍在播放 / 暂停 / 加载中：点击列表时只进入播放页，不重新起播
+    function isSameSongPlaying(song) {
+        if (!song || !root.currentSong) return false
+        if (root.playState !== "playing" && root.playState !== "paused" && root.playState !== "loading")
+            return false
+        var p = root.localPathForSong(song)
+        var curP = root.localPathForSong(root.currentSong)
+        if (p === "" || curP === "") return false
+        if (String(p).replace(/\\/g, "/") !== String(curP).replace(/\\/g, "/")) return false
+        if (song.isLocal === true || root.currentSong.isLocal === true)
+            return song.isLocal === true && root.currentSong.isLocal === true
+        var a = (song.id !== undefined && song.id !== null) ? String(song.id) : ""
+        var b = (root.currentSong.id !== undefined && root.currentSong.id !== null) ? String(root.currentSong.id) : ""
+        if (a !== "" && b !== "" && a !== b) return false
+        return true
+    }
+
+    // 切到未下载歌曲：停掉仍在播放的上一首并清空旧歌词 / 进度，避免旧歌继续出声或滚动旧歌词
+    function stopForUnavailableSong() {
+        if (root.usingFfmpeg) {
+            if (root.player && typeof root.player.stop === "function") root.player.stop()
+        } else if (sysPlayer.source !== "" && sysPlayer.hostPlayState() === 0) {
+            sysPlayer.togglePause()
+        }
+        root.lyricToken += 1
+        root.lyricLoading = false
+        root.resetLyrics()
+        root.playPosition = 0
+        root.playDuration = 0
+        root.playState = "idle"
+        root.playStatus = "未下载，请先下载歌曲"
+        root.endMediaSession()
+        root.showToast("请先下载歌曲")
+    }
+
     function startPlayback() {
         if (!currentSong) return
         var path = ensureSongPath(currentSong)
         if (path === "") {
-            root.playState = "idle"
-            root.playStatus = "未下载，请先下载歌曲"
-            root.showToast("请先下载歌曲")
+            root.stopForUnavailableSong()
             return
         }
         root.playPosition = 0
@@ -1054,6 +1087,23 @@ Rectangle {
     // 播放列表中的某一首：队列 = contextSongs（插件列表），并立即按列表顺序播放
     function playSong(song, contextSongs) {
         if (!song) return
+        // 同一首歌仍在播放（例如退出播放页回到歌单再次点击）：只进入播放页，不从头重播
+        if (root.isSameSongPlaying(song)) {
+            if (contextSongs && contextSongs.length > 0) {
+                for (var k = 0; k < contextSongs.length; ++k) {
+                    var cs = contextSongs[k]
+                    if (!cs) continue
+                    if (String(cs.id || "") === String(song.id || "")
+                            && (cs.isLocal === true) === (song.isLocal === true)) {
+                        playlist = contextSongs.slice(0)
+                        currentIndex = k
+                        break
+                    }
+                }
+            }
+            navigateTo("player")
+            return
+        }
         if (contextSongs && contextSongs.length > 0) playlist = contextSongs.slice(0)
         var idx = findSongIndex(song)
         if (idx < 0) {
@@ -1089,8 +1139,12 @@ Rectangle {
         startPlayback()
     }
 
-    function playIndex(idx) {
+    function playIndex(idx, force) {
         if (idx < 0 || idx >= playlist.length) return
+        // 队列里点到正在播放的当前曲目：不重播（暂停中点击 / 上下曲切歌 / 自动切歌传 force=true 时照常播放）
+        if (!force && idx === currentIndex
+                && (root.playState === "playing" || root.playState === "loading")
+                && root.isSameSongPlaying(playlist[idx])) return
         currentIndex = idx
         currentSong = playlist[idx]
         startPlayback()
@@ -1111,7 +1165,7 @@ Rectangle {
             }
             return
         }
-        playIndex(idx)
+        playIndex(idx, true)
     }
 
     function playPrev(auto) {
@@ -1121,7 +1175,7 @@ Rectangle {
             root.showToast("没有可播放的已下载歌曲")
             return
         }
-        playIndex(idx)
+        playIndex(idx, true)
     }
 
     function togglePlayPause() {
@@ -1356,6 +1410,12 @@ Rectangle {
         var idx = 0
         for (var j = 0; j < q.length; j++) {
             if (q[j].localPath === file.path) { idx = j; break }
+        }
+        // 同一首本地歌曲仍在播放：只进入播放页，保留进度不重播
+        if (root.isSameSongPlaying(q[idx])) {
+            currentIndex = idx
+            navigateTo("player")
+            return
         }
         currentIndex = idx
         currentSong = q[idx]
