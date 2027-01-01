@@ -1,5 +1,6 @@
 import QtQuick 2.12
 import "../components"
+import "../components/Format.js" as Fmt
 
 // 搜索页：返回 / 输入胶囊 / 搜索；单曲·歌单·歌手·专辑分段结果；红心与评论数；底部 Mini 播放栏
 Rectangle {
@@ -73,24 +74,11 @@ Rectangle {
         }, function(e) {})
     }
 
-    function fmtCount(n) {
-        var v = Number(n || 0)
-        if (v <= 0) return "评论"
-        if (v >= 100000000) return (v / 100000000).toFixed(1) + "亿"
-        if (v >= 10000) {
-            var s = (v / 10000).toFixed(1)
-            if (s.charAt(s.length - 1) === "0") s = s.substring(0, s.length - 2)
-            return s + "万"
-        }
-        return String(v)
-    }
+    function fmtCount(n) { return Fmt.count(n, "评论") }
 
     function fmtPlayCount(n) {
-        var v = Number(n || 0)
-        if (v <= 0) return ""
-        if (v >= 100000000) return (v / 100000000).toFixed(1) + "亿播放"
-        if (v >= 10000) return (v / 10000).toFixed(v >= 100000 ? 0 : 1) + "万播放"
-        return v + "播放"
+        var s = Fmt.count(n)
+        return s === "" ? "" : s + "播放"
     }
 
     function addHistory(kw) {
@@ -100,25 +88,7 @@ Rectangle {
         }, null)
     }
 
-    function mapSong(s) {
-        var names = []
-        var artistList = s.ar || s.artists || []
-        for (var i = 0; i < artistList.length; ++i) {
-            if (artistList[i] && artistList[i].name) names.push(artistList[i].name)
-        }
-        var al = s.al || s.album || {}
-        return {
-            id: s.id,
-            name: s.name || "",
-            artist: names.join(" / ") || "未知歌手",
-            album: al.name || "",
-            cover: al.picUrl || "",
-            duration: s.dt || s.duration || 0,
-            vip: s.fee === 1 || s.fee === 4 || s.payed === 1 && s.fee === 1,
-            sq: !!(s.sq || s.h || s.high),
-            localPath: ""
-        }
-    }
+    function mapSong(s) { return Fmt.parseSong(s) }
 
     function runSearch() {
         var kw = searchPage.keyword.trim()

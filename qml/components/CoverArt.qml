@@ -9,6 +9,7 @@ Item {
     property bool circular: false
     property color fallbackA: "#2C5E8A"
     property color fallbackB: "#1A2E44"
+    property string _loadedSource: ""
 
     implicitWidth: 36
     implicitHeight: 36
@@ -42,7 +43,11 @@ Item {
             ctx.clearRect(0, 0, width, height)
             if (!root.source) return
             if (!isImageLoaded(root.source)) {
+                // 列表复用时释放上一张封面位图，避免 Canvas 隐含缓存累积
+                if (root._loadedSource !== "" && root._loadedSource !== root.source)
+                    unloadImage(root._loadedSource)
                 loadImage(root.source)
+                root._loadedSource = root.source
                 return
             }
             var w = width

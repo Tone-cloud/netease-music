@@ -1,5 +1,6 @@
 import QtQuick 2.12
 import "../components"
+import "../components/Format.js" as Fmt
 
 // 歌曲评论页：热评/最新切换、点赞、回复预览、发评论/回复、分页加载
 Rectangle {
@@ -52,33 +53,8 @@ Rectangle {
         return page.avatarPalette[page.hashOf(nick) % page.avatarPalette.length]
     }
 
-    function fmtCount(n) {
-        var v = Number(n || 0)
-        if (v <= 0) return "赞"
-        if (v >= 100000000) return (v / 100000000).toFixed(1) + "亿"
-        if (v >= 10000) {
-            var s = (v / 10000).toFixed(1)
-            if (s.charAt(s.length - 1) === "0") s = s.substring(0, s.length - 2)
-            return s + "万"
-        }
-        return String(v)
-    }
-
-    function fmtTime(ts) {
-        var t = Number(ts || 0)
-        if (t <= 0) return ""
-        var diff = Date.now() - t
-        if (diff < 0) diff = 0
-        var min = Math.floor(diff / 60000)
-        if (min < 1) return "刚刚"
-        if (min < 60) return min + "分钟前"
-        var hr = Math.floor(min / 60)
-        if (hr < 24) return hr + "小时前"
-        var day = Math.floor(hr / 24)
-        if (day < 7) return day + "天前"
-        var d = new Date(t)
-        return (d.getMonth() + 1) + "-" + d.getDate()
-    }
+    function fmtCount(n) { return Fmt.count(n, "赞") }
+    function fmtTime(ts) { return Fmt.relativeTime(ts) }
 
     function mapComment(c, isHot) {
         if (!c) return null

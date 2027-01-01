@@ -1,7 +1,7 @@
 # 打包脚本 - 生成 com.netease.music.zip
-# v2.0.0：后端已并入 C++ 插件进程，包内只有 .so + qml + metadata + icon，不再带 server 二进制。
+# 后端已并入 C++ 插件进程，包内只有 .so + qml + metadata + icon，不再带 server 二进制。
 # 用法：pwsh -File .\package.ps1
-# .so 来自 CI 产物（build\libnetease_player.so）或本机 qmake 构建。
+# 需先把本机 qmake 构建出的 libnetease_player.so 放到 build\。
 
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
@@ -21,7 +21,7 @@ $so = Find-FirstFile @(
     (Join-Path $root "libnetease_player.so")
 )
 if (-not $so) {
-    throw "找不到 libnetease_player.so。请从 GitHub Actions 下载后放到 build\libnetease_player.so，或在本机用 qmake netease.pro && make 构建。"
+    throw "找不到 libnetease_player.so。请先在本机用 qmake netease.pro && make 构建（产物 build\libnetease_player.so）。"
 }
 
 # ── 组装临时目录 ──

@@ -1,5 +1,4 @@
 # 编译产物
-server
 *.so
 build/
 com.netease.music.zip

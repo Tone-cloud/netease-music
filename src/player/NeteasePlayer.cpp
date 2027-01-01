@@ -1,4 +1,5 @@
 #include "NeteasePlayer.h"
+#include "app/LocalLibrary.h"
 #include <QDebug>
 #include <QByteArray>
 #include <QVector>
@@ -214,6 +215,51 @@ static void *resolveSymbol(const char *name) {
     cache.resolved.insert(key, result);
     return result;
 }
+
+// ========== 宿主播放器函数指针缓存 ==========
+// 首次使用时解析一次 ELF 符号，之后的播放控制 / 进度轮询直接调用缓存指针，
+// 避免每 500ms 轮询都重复走符号表查找。
+namespace {
+
+using HostMpmInstanceFn = void *(*)();
+using HostPlayStateFn = int (*)(void *);
+using HostVoidFn = void (*)(void *);
+using HostInt64Fn = qint64 (*)(void *);
+using HostSetPosFn = void *(*)(void *, const qint64 &);
+
+struct HostPlayerApi {
+    HostMpmInstanceFn mpmInstance = nullptr;
+    HostPlayStateFn playState = nullptr;
+    HostVoidFn onClickedPlay = nullptr;
+    HostVoidFn onClickedPause = nullptr;
+    HostInt64Fn currentPos = nullptr;
+    HostInt64Fn duration = nullptr;
+    HostSetPosFn setCurrentPos = nullptr;
+};
+
+const HostPlayerApi &hostApi() {
+    static const HostPlayerApi api = []() {
+        HostPlayerApi a;
+        a.mpmInstance = reinterpret_cast<HostMpmInstanceFn>(
+            resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv"));
+        a.playState = reinterpret_cast<HostPlayStateFn>(
+            resolveSymbol("_ZNK19YMediaPlayerManager9playStateEv"));
+        a.onClickedPlay = reinterpret_cast<HostVoidFn>(
+            resolveSymbol("_ZN19YMediaPlayerManager13onClickedPlayEv"));
+        a.onClickedPause = reinterpret_cast<HostVoidFn>(
+            resolveSymbol("_ZN19YMediaPlayerManager14onClickedPauseEv"));
+        a.currentPos = reinterpret_cast<HostInt64Fn>(
+            resolveSymbol("_ZNK19YMediaPlayerManager10currentPosEv"));
+        a.duration = reinterpret_cast<HostInt64Fn>(
+            resolveSymbol("_ZNK19YMediaPlayerManager8durationEv"));
+        a.setCurrentPos = reinterpret_cast<HostSetPosFn>(
+            resolveSymbol("_ZN19YMediaPlayerManager13setCurrentPosERKx"));
+        return a;
+    }();
+    return api;
+}
+
+} // namespace
 
 static bool hasSystemPlayerSymbols() {
     const char *required[] = {
@@ -473,57 +519,42 @@ void NeteasePlayer::playWithSystemPlayer(const QString &filePath) {
 }
 
 void NeteasePlayer::togglePause() {
-    typedef void *(*InstanceFunc)();
-    typedef int (*PlayStateFunc)(void *);
-    typedef void (*ClickFunc)(void *);
-    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
-    auto playState = (PlayStateFunc)resolveSymbol("_ZNK19YMediaPlayerManager9playStateEv");
-    auto onClickedPlay = (ClickFunc)resolveSymbol("_ZN19YMediaPlayerManager13onClickedPlayEv");
-    auto onClickedPause = (ClickFunc)resolveSymbol("_ZN19YMediaPlayerManager14onClickedPauseEv");
-    if (!mpmInstance || !playState) return;
-    void *mpm = mpmInstance();
+    const HostPlayerApi &api = hostApi();
+    if (!api.mpmInstance || !api.playState) return;
+    void *mpm = api.mpmInstance();
     if (!mpm) return;
-    const int state = playState(mpm);
+    const int state = api.playState(mpm);
     if (state == HOST_PLAYING) {
-        if (onClickedPause) onClickedPause(mpm);
+        if (api.onClickedPause) api.onClickedPause(mpm);
     } else {
-        if (onClickedPlay) onClickedPlay(mpm);
+        if (api.onClickedPlay) api.onClickedPlay(mpm);
     }
     qDebug() << "[NeteasePlayer] togglePause, previous state:" << state;
 }
 
 int NeteasePlayer::hostPlayState() {
-    typedef void *(*InstanceFunc)();
-    typedef int (*PlayStateFunc)(void *);
-    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
-    auto playState = (PlayStateFunc)resolveSymbol("_ZNK19YMediaPlayerManager9playStateEv");
-    if (!mpmInstance || !playState) return -1;
-    void *mpm = mpmInstance();
+    const HostPlayerApi &api = hostApi();
+    if (!api.mpmInstance || !api.playState) return -1;
+    void *mpm = api.mpmInstance();
     if (!mpm) return -1;
-    return playState(mpm);
+    return api.playState(mpm);
 }
 
 qint64 NeteasePlayer::positionMs() {
-    typedef void *(*InstanceFunc)();
-    typedef qint64 (*PosFunc)(void *);
-    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
-    auto posFn = (PosFunc)resolveSymbol("_ZNK19YMediaPlayerManager10currentPosEv");
-    if (!mpmInstance || !posFn) return 0;
-    void *mpm = mpmInstance();
+    const HostPlayerApi &api = hostApi();
+    if (!api.mpmInstance || !api.currentPos) return 0;
+    void *mpm = api.mpmInstance();
     if (!mpm) return 0;
-    const qint64 v = posFn(mpm);
+    const qint64 v = api.currentPos(mpm);
     return v > 0 ? v : 0;
 }
 
 qint64 NeteasePlayer::durationMs() {
-    typedef void *(*InstanceFunc)();
-    typedef qint64 (*DurFunc)(void *);
-    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
-    auto durFn = (DurFunc)resolveSymbol("_ZNK19YMediaPlayerManager8durationEv");
-    if (!mpmInstance || !durFn) return 0;
-    void *mpm = mpmInstance();
+    const HostPlayerApi &api = hostApi();
+    if (!api.mpmInstance || !api.duration) return 0;
+    void *mpm = api.mpmInstance();
     if (!mpm) return 0;
-    const qint64 v = durFn(mpm);
+    const qint64 v = api.duration(mpm);
     return v > 0 ? v : 0;
 }
 
@@ -531,88 +562,34 @@ qint64 NeteasePlayer::durationMs() {
 // 与 PenMods MusicPlayer 切歌归零进度用的是同一个符号。
 bool NeteasePlayer::seekTo(qint64 ms) {
     if (ms < 0) ms = 0;
-    typedef void *(*InstanceFunc)();
-    typedef void *(*SetPosFunc)(void *, const qint64 &);
-    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
-    auto setPos = (SetPosFunc)resolveSymbol("_ZN19YMediaPlayerManager13setCurrentPosERKx");
-    if (!mpmInstance || !setPos) return false;
-    void *mpm = mpmInstance();
+    const HostPlayerApi &api = hostApi();
+    if (!api.mpmInstance || !api.setCurrentPos) return false;
+    void *mpm = api.mpmInstance();
     if (!mpm) return false;
     qint64 pos = ms;
-    setPos(mpm, pos);
+    api.setCurrentPos(mpm, pos);
     qDebug() << "[NeteasePlayer] seekTo" << ms << "ok";
     return true;
 }
 
-// 直接扫描本地音乐目录，离线兜底（字段与 Go server /local/list 保持一致）
+// 离线兜底：与 ApiClient.localList 共用 LocalLibrary 的扫描实现，返回数组 JSON 字符串
 QString NeteasePlayer::scanLocalMusic() {
-    QJsonArray arr;
-    const QString root = "/userdisk/Music";
-    QDirIterator it(root, QDirIterator::Subdirectories | QDirIterator::FollowSymlinks);
-    while (it.hasNext()) {
-        it.next();
-        QFileInfo fi = it.fileInfo();
-        if (!fi.isFile()) continue;
-        const QString path = fi.absoluteFilePath();
-        if (path.contains("/cache/")) continue;
-        const QString ext = fi.suffix().toLower();
-        if (ext != "mp3" && ext != "flac" && ext != "m4a" && ext != "aac" && ext != "wav" && ext != "ogg") continue;
-
-        QJsonObject obj;
-        const QString baseName = fi.completeBaseName();
-        obj.insert("name", baseName);
-        obj.insert("path", path);
-        obj.insert("size", fi.size());
-        obj.insert("sizeStr", QString("%1MB").arg(fi.size() / 1024.0 / 1024.0, 0, 'f', 1));
-        obj.insert("modTime", fi.lastModified().toSecsSinceEpoch());
-        obj.insert("ext", "." + ext);
-
-        // 同名 .lrc（与系统播放器歌词逻辑一致）
-        QString lrcPath = fi.absolutePath() + "/" + baseName + ".lrc";
-        QFileInfo lrcInfo(lrcPath);
-        bool lrcOK = lrcInfo.exists() && lrcInfo.size() > 0;
-        obj.insert("lrc", lrcOK);
-        obj.insert("lrcPath", lrcOK ? lrcPath : QString());
-
-        // 同名 .json 元数据（歌单内顺序 index、歌手 artist），尽力而为
-        QFile metaFile(fi.absolutePath() + "/" + baseName + ".json");
-        if (metaFile.open(QIODevice::ReadOnly)) {
-            QJsonDocument md = QJsonDocument::fromJson(metaFile.readAll());
-            metaFile.close();
-            if (md.isObject()) {
-                QJsonObject mo = md.object();
-                obj.insert("artist", mo.value("artist").toString());
-                obj.insert("index", mo.value("index").toInt());
-            }
-        }
-
-        // 所属目录（相对 /userdisk/Music），与 server 一致："netease" / "netease/<歌单名>"
-        QString folder = fi.absolutePath();
-        if (folder.startsWith(root)) folder = folder.mid(root.length());
-        while (folder.startsWith("/")) folder.remove(0, 1);
-        folder.replace('\\', '/');
-        obj.insert("folder", folder);
-
-        arr.append(obj);
-    }
-    return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    const QJsonObject result = netease::local::localList();
+    return QString::fromUtf8(
+        QJsonDocument(result.value(QStringLiteral("files")).toArray())
+            .toJson(QJsonDocument::Compact));
 }
 
 // 轮询系统播放器状态，检测播放完成
 void NeteasePlayer::checkSystemPlayerState() {
     if (!m_usingSystemPlayer || !m_playing) return;
 
-    typedef int (*PlayStateFunc)(void*);
-    PlayStateFunc playState = (PlayStateFunc)resolveSymbol("_ZNK19YMediaPlayerManager9playStateEv");
-    typedef void* (*InstanceFunc)();
-    InstanceFunc mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
-
-    if (!mpmInstance || !playState) return;
-
-    void* mpm = mpmInstance();
+    const HostPlayerApi &api = hostApi();
+    if (!api.mpmInstance || !api.playState) return;
+    void* mpm = api.mpmInstance();
     if (!mpm) return;
 
-    int state = playState(mpm);
+    int state = api.playState(mpm);
     // PlayState: 0=PLAYING, 1=PAUSED, 2=STOPPED
     if (state == HOST_PLAYING) {
         m_sawPlaying = true;

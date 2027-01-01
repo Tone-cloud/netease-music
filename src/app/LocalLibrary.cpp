@@ -36,9 +36,18 @@ QString extWithDot(const QString &path) {
     return ext.isEmpty() ? QString() : QStringLiteral(".") + ext;
 }
 
-QString lrcPathIfOk(const QString &audioPath, const QString &lrcPath) {
+QString lrcPathIfOk(const QString &lrcPath) {
     const QFileInfo fi(lrcPath);
     return (fi.exists() && fi.size() > 0) ? lrcPath : QString();
+}
+
+// 读取音频同目录同名的 .json 侧车元数据（id / artist / index 等）
+QJsonObject readSidecarMeta(const QFileInfo &audio) {
+    QFile f(audio.absolutePath() + QLatin1Char('/') + audio.completeBaseName()
+            + QStringLiteral(".json"));
+    if (!f.open(QIODevice::ReadOnly)) return QJsonObject();
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    return doc.isObject() ? doc.object() : QJsonObject();
 }
 
 } // namespace
@@ -91,21 +100,12 @@ QJsonObject downloadsList() {
         const QString ext = extWithDot(fi.fileName());
         if (!isAudioExt(ext, false)) continue;
 
-        QJsonObject meta;
-        {
-            const QString metaPath = fi.absolutePath() + QLatin1Char('/')
-                                     + fi.completeBaseName() + QStringLiteral(".json");
-            QFile f(metaPath);
-            if (f.open(QIODevice::ReadOnly)) {
-                const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-                if (doc.isObject()) meta = doc.object();
-            }
-        }
+        QJsonObject meta = readSidecarMeta(fi);
         QString name = meta.value(QStringLiteral("name")).toString();
         if (name.isEmpty()) name = fi.completeBaseName();
         const QString lrc = fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName()
                             + QStringLiteral(".lrc");
-        const QString lrcOk = lrcPathIfOk(fi.absoluteFilePath(), lrc);
+        const QString lrcOk = lrcPathIfOk(lrc);
 
         QJsonObject o;
         o.insert(QStringLiteral("id"), meta.value(QStringLiteral("id")).toVariant().toString());
@@ -140,21 +140,11 @@ QJsonObject localList() {
 
         const QString lrc = fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName()
                             + QStringLiteral(".lrc");
-        const QString lrcOk = lrcPathIfOk(path, lrc);
+        const QString lrcOk = lrcPathIfOk(lrc);
 
-        int index = 0;
-        QString artist;
-        {
-            QFile f(fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName()
-                    + QStringLiteral(".json"));
-            if (f.open(QIODevice::ReadOnly)) {
-                const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-                if (doc.isObject()) {
-                    artist = doc.object().value(QStringLiteral("artist")).toString();
-                    index = doc.object().value(QStringLiteral("index")).toInt();
-                }
-            }
-        }
+        const QJsonObject meta = readSidecarMeta(fi);
+        const QString artist = meta.value(QStringLiteral("artist")).toString();
+        const int index = meta.value(QStringLiteral("index")).toInt();
         QString folder = rootDir.relativeFilePath(fi.absolutePath());
         if (folder == QLatin1String(".")) folder.clear();
 
@@ -246,7 +236,7 @@ QString findDownloadedLrcById(const QString &id) {
         if (mid != id) continue;
         const QString lrc = fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName()
                             + QStringLiteral(".lrc");
-        if (lrcPathIfOk(lrc, lrc).isEmpty() == false) return lrc;
+        if (!lrcPathIfOk(lrc).isEmpty()) return lrc;
     }
     return QString();
 }

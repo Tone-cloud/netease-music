@@ -1,5 +1,6 @@
 import QtQuick 2.12
 import "../components"
+import "../components/Format.js" as Fmt
 
 // 播放页（黑胶 + 歌词 + 全宽底部控制栏）
 Rectangle {
@@ -59,24 +60,8 @@ Rectangle {
         return false
     }
 
-    function fmtTime(ms) {
-        if (!ms || ms < 0) return "00:00"
-        var total = Math.floor(ms / 1000)
-        var m = Math.floor(total / 60)
-        var s = total % 60
-        return (m < 10 ? "0" + m : "" + m) + ":" + (s < 10 ? "0" + s : "" + s)
-    }
-
-    function fmtCount(n) {
-        var v = Number(n || 0)
-        if (v <= 0) return "评论"
-        if (v >= 10000) {
-            var s = (v / 10000).toFixed(1)
-            if (s.charAt(s.length - 1) === "0") s = s.substring(0, s.length - 2)
-            return s + "万"
-        }
-        return String(v)
-    }
+    function fmtTime(ms) { return Fmt.clock(ms) }
+    function fmtCount(n) { return Fmt.count(n, "评论") }
 
     onCurrentSongChanged: {
         disc.rotation = 0

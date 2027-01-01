@@ -1,5 +1,6 @@
 import QtQuick 2.12
 import "../components"
+import "../components/Format.js" as Fmt
 
 // 首页（推荐 / 发现双 Tab）+ 场景电台分类列表 + 底部 Mini 播放栏
 Rectangle {
@@ -71,13 +72,7 @@ Rectangle {
         return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate()
     }
 
-    function formatCount(count) {
-        var n = Number(count || 0)
-        if (n <= 0) return ""
-        if (n >= 100000000) return (n / 100000000).toFixed(1) + "亿"
-        if (n >= 10000) return (n / 10000).toFixed(n >= 100000 ? 0 : 1) + "万"
-        return String(n)
-    }
+    function formatCount(count) { return Fmt.count(count) }
 
     // ── 数据加载 ──
     function loadRecommend(cb) {

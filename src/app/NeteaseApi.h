@@ -2,9 +2,11 @@
 
 #include "api/WeapiClient.h"
 
+#include <QHash>
 #include <QJSValue>
 #include <QJsonObject>
 #include <QObject>
+#include <QPair>
 #include <QString>
 
 class QJSEngine;
@@ -94,8 +96,6 @@ public:
                               const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void like(const QJSValue &id, const QJSValue &like, const QJSValue &onSuccess,
                           const QJSValue &onError);
-    Q_INVOKABLE void importCookies(const QString &musicU, const QJSValue &onSuccess,
-                                   const QJSValue &onError);
 
     // ── 扫码 / 短信登录 ──
     Q_INVOKABLE void qrLoginStart(const QJSValue &onSuccess, const QJSValue &onError);
@@ -137,6 +137,7 @@ private:
     void serveUserEndpoint(const QString &key,
                            const std::function<void(NeteaseWeapi::JsonCallback)> &fetch,
                            const QJSValue &onSuccess, const QJSValue &onError);
+    void scheduleOfflineFlush();
     void postJson(const QString &path, const QJsonObject &body, const QJSValue &onSuccess,
                   const QJSValue &onError);
     void getJson(const QString &path, const QJSValue &onSuccess, const QJSValue &onError);
@@ -151,7 +152,9 @@ private:
     NeteaseWeapi *m_weapi = nullptr;
     NeteaseDownloads *m_downloads = nullptr;
     NeteaseOfflineStore m_offline;
+    QHash<QString, QPair<int, qint64>> m_commentCounts; // songId → (评论总数, 写入时间 ms)
     QString m_qrMode = QStringLiteral("eapi");
     bool m_started = false;
     bool m_shuttingDown = false;
+    bool m_offlineFlushQueued = false;
 };

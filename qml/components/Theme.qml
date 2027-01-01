@@ -1,177 +1,75 @@
 pragma Singleton
 import QtQuick 2.12
 
+// 设计 token 与公共资源（固定 320×170，2 代词典笔 YDP02X）。
+// 颜色值只在这里定义一次；旧页面沿用的语义名统一别名到 token，改配色改这里即可。
 Item {
-    // ── 固定 320×170（2 代词典笔 YDP02X）──
-    readonly property real designW: 320
-    readonly property real designH: 170
-    readonly property real screenW: designW
-    readonly property real screenH: designH
-    readonly property real screenWidth: designW
-    readonly property real screenHeight: designH
+    readonly property real screenWidth: 320
+    readonly property real screenHeight: 170
 
-    // 固定 1:1，保留函数方便调用点统一
-    function px(v) { return Math.round(v) }
-    function py(v) { return Math.round(v) }
-    function sp(v) { return Math.max(1, Math.round(v)) }
+    // ── 设计 token（深色玻璃风格）──
+    readonly property color cBg:        "#080A0F"
+    readonly property color cSurface:   "#14161E"
+    readonly property color cSurface2:  "#1C202B"
+    readonly property color cBorder:    "#262A36"
+    readonly property color cBorderHi:  "#343A4A"
+    readonly property color cText:      "#E9EBF2"
+    readonly property color cBright:    "#F6F7FB"
+    readonly property color cSub:       "#A6AAB8"
+    readonly property color cOff:       "#717684"
+    readonly property color cRed:       "#E0453C"
+    readonly property color cRedSoft:   "#FF8A80"
+    readonly property color cRedTint:   "#2C181B"
+    readonly property color cRedLine:   "#5C2C2F"
+    readonly property color cGold:      "#F0B35C"
+    readonly property color cGoldBg:    "#2A2114"
+    readonly property color cGoldLine:  "#5C4520"
+    readonly property color cGreen:     "#8FBE96"
+    readonly property color cGreenBg:   "#16261B"
+    readonly property color cGreenLine: "#2C4A33"
+    readonly property color cLine:      "#232733"
 
-    // ══════════════════════════════════════════════
-    // 设计 token（v3 暗色玻璃风格，对齐预览设计稿）
-    // ══════════════════════════════════════════════
-    readonly property color cBg:       "#080A0F"
-    readonly property color cSurface:  "#14161E"
-    readonly property color cSurface2: "#1C202B"
-    readonly property color cBorder:   "#262A36"
-    readonly property color cBorderHi: "#343A4A"
-    readonly property color cText:     "#E9EBF2"
-    readonly property color cBright:   "#F6F7FB"
-    readonly property color cSub:      "#A6AAB8"
-    readonly property color cOff:      "#717684"
-    readonly property color cRed:      "#E0453C"
-    readonly property color cRedSoft:  "#FF8A80"
-    readonly property color cRedTint:  "#2C181B"
-    readonly property color cRedLine:  "#5C2C2F"
-    readonly property color cGold:     "#F0B35C"
-    readonly property color cGoldBg:   "#2A2114"
-    readonly property color cGoldLine: "#5C4520"
-    readonly property color cGreen:    "#8FBE96"
-    readonly property color cGreenBg:  "#16261B"
-    readonly property color cGreenLine:"#2C4A33"
-    readonly property color cLine:     "#232733"
-
-    // ── 网易云音乐品牌色（兼容旧页面命名，映射到新 token）──
-    readonly property color primary: "#E0453C"
+    // ── 语义别名（旧页面沿用）──
+    readonly property color primary:      cRed
     readonly property color primaryLight: "#F25D53"
-    readonly property color primaryDark: "#C2332C"
-    readonly property color primaryGlow: "#33E0453C"
-    readonly property color accent: "#FF8A80"
-    readonly property color redSoft: "#2C181B"
-    readonly property color redLine: "#5C2C2F"
-    readonly property color gold: "#F0B35C"
+    readonly property color primaryDark:  "#C2332C"
+    readonly property color redSoft:      cRedTint
+    readonly property color redLine:      cRedLine
+    readonly property color gold:         cGold
+    readonly property color bgPrimary:    cBg
+    readonly property color bgSecondary:  cSurface
+    readonly property color bgTertiary:   cSurface2
+    readonly property color bgCard:       "#1A1D27"
+    readonly property color bgCardHover:  "#242836"
+    readonly property color bgOverlay:    "#D907080C"
+    readonly property color border:       cBorder
+    readonly property color borderLight:  cBorderHi
+    readonly property color textPrimary:  cBright
+    readonly property color textSecondary: cSub
+    readonly property color textTertiary: cOff
+    readonly property color error:        "#FF5A5A"
+    readonly property color success:      cGreen
+    readonly property color warning:      cGold
 
-    // ── 品牌渐变 ──
-    readonly property color gradientFrom: "#F05A50"
-    readonly property color gradientTo: "#C7362E"
-    readonly property color gradientDeep: "#651212"
-    readonly property color gradientWarmFrom: "#E8653D"
-    readonly property color gradientWarmTo: "#C22A2A"
-    readonly property color gradientNightFrom: "#4A1D2E"
-    readonly property color gradientNightTo: "#22132A"
-    readonly property color shadowColor: "#40000000"
+    // ── 旧页面字号（新页面直接写像素值）──
+    readonly property int fontTiny: 11
+    readonly property int fontSmall: 12
+    readonly property int fontBody: 14
+    readonly property int fontMedium: 17
+    readonly property int fontLarge: 20
 
-    // ── 深色中性底（兼容旧页面命名）──
-    readonly property color bgPrimary: "#080A0F"
-    readonly property color bgSecondary: "#14161E"
-    readonly property color bgTertiary: "#1C202B"
-    readonly property color bgCard: "#1A1D27"
-    readonly property color bgCardHover: "#242836"
-    readonly property color bgInput: "#14161E"
-    readonly property color bgOverlay: "#D907080C"
-    readonly property color surfaceHigh: "#2A2F3D"
-    readonly property color divider: "#232733"
-
-    // ── 文字 ──
-    readonly property color textPrimary: "#F6F7FB"
-    readonly property color textSecondary: "#A6AAB8"
-    readonly property color textTertiary: "#717684"
-    readonly property color textOnPrimary: "#FFFFFF"
-    readonly property color textLink: "#FF8A80"
-
-    // ── 边框 ──
-    readonly property color border: "#262A36"
-    readonly property color borderLight: "#343A4A"
-
-    // ── 状态色 ──
-    readonly property color error: "#FF5A5A"
-    readonly property color success: "#8FBE96"
-    readonly property color warning: "#F0B35C"
-
-    // ── 字体尺寸（旧页面 1.5 倍率，保持兼容）──
-    readonly property real fontScale: 1.5
-    function scaledFont(size) { return Math.round(size * fontScale) }
-    readonly property int fontTiny: Math.round(7 * fontScale)      // 11
-    readonly property int fontSmall: Math.round(8 * fontScale)     // 12
-    readonly property int fontBody: Math.round(9 * fontScale)      // 14
-    readonly property int fontNormal: Math.round(10 * fontScale)   // 15
-    readonly property int fontMedium: Math.round(11 * fontScale)   // 17
-    readonly property int fontLarge: Math.round(13 * fontScale)    // 20
-    readonly property int fontTitle: Math.round(14 * fontScale)    // 21
-    readonly property int fontHuge: Math.round(18 * fontScale)     // 27
-
-    // ── 间距 ──
-    readonly property int spacingTiny: 2
-    readonly property int spacingSmall: 4
-    readonly property int spacingNormal: 6
-    readonly property int spacingMedium: 8
-    readonly property int spacingLarge: 12
-    readonly property int spacingXL: 16
-    readonly property int spacingXS: spacingTiny
-    readonly property int spacingS: spacingSmall
-    readonly property int spacingM: spacingNormal
-    readonly property int spacingL: spacingMedium
-
-    // ── 圆角 ──
-    readonly property int radiusTiny: 2
-    readonly property int radiusSmall: 4
-    readonly property int radiusMedium: 6
-    readonly property int radiusLarge: 10
-    readonly property int radiusXL: 14
-    readonly property int radiusRound: 999
-    readonly property int radiusS: radiusSmall
-    readonly property int radiusM: radiusMedium
-    readonly property int radiusL: radiusLarge
-
-    // ── 列表 ──
-    readonly property int cardWidth: 72
-    readonly property int listCacheBuffer: 640
-    readonly property int listDisplayMargin: 160
-
-    // ── 触控 ──
-    readonly property int touchMinSize: 28
-    readonly property int buttonHeight: 28
-    readonly property int buttonHeightLarge: 32
-
-    // ── 栏高 ──
     readonly property int titleBarHeight: 28
-    readonly property int tabBarHeight: 32
-
-    // ── 动画 ──
-    readonly property int animFast: 120
-    readonly property int animNormal: 200
     readonly property int animSlow: 350
-    readonly property int animPage: 300
-
-    // ── 字体族（使用宿主字体，不内置字体文件）──
     readonly property string fontFamily: typeof qmlGlobal !== "undefined" && qmlGlobal.fontFamily
                                          ? qmlGlobal.fontFamily
                                          : "sans-serif"
 
-    function withAlpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a); }
-    function lighten(c, factor) { return Qt.lighter(c, 1.0 + factor); }
-    function darken(c, factor) { return Qt.darker(c, 1.0 + factor); }
+    function withAlpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
     // ══════════════════════════════════════════════
-    // SVG 图标（Lucide 24 网格路径）与背景，data URI 内联
-    // 自己实现 base64，避免依赖不同 Qt 版本的 Qt.btoa
+    // 内联 SVG 图标 / 背景（data URI）
     // ══════════════════════════════════════════════
-    function b64(str) {
-        var tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-        var out = ""
-        var i = 0
-        while (i < str.length) {
-            var c1 = str.charCodeAt(i++) & 255
-            var has2 = i < str.length
-            var c2 = has2 ? (str.charCodeAt(i++) & 255) : 0
-            var has3 = i < str.length
-            var c3 = has3 ? (str.charCodeAt(i++) & 255) : 0
-            out += tbl.charAt(c1 >> 2)
-            out += tbl.charAt(((c1 & 3) << 4) | (c2 >> 4))
-            out += has2 ? tbl.charAt(((c2 & 15) << 2) | (c3 >> 6)) : "="
-            out += has3 ? tbl.charAt(c3 & 63) : "="
-        }
-        return out
-    }
-
+    // 图标路径为 Lucide 24 网格；结果按参数缓存，同一图标只编码一次。
     readonly property var iconPaths: ({
         "search": ["M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z", "M21 21l-4.34-4.34"],
         "log-out": ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
@@ -195,12 +93,34 @@ Item {
         "moon": ["M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"],
         "headphones": ["M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"],
         "dumbbell": ["m6.5 6.5 11 11", "m21 21-1-1", "m3 3 1 1", "m18 22 4-4", "m2 6 4-4", "m3 10 7-7", "m14 21 7-7"],
-        "trophy": ["M6 9H4.5a2.5 2.5 0 0 1 0-5H6", "M18 9h1.5a2.5 2.5 0 0 0 0-5H18", "M4 22h16", "M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22", "M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22", "M18 2H6v7a6 6 0 0 0 12 0V2Z"],
-        "more": ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
-        "sparkles": ["M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z", "M20 3v4", "M22 5h-4"]
+        "more": ["M5 12h.01", "M12 12h.01", "M19 12h.01"]
     })
 
+    property var _icoCache: ({})
+    property var _bgCache: ({})
+
+    // 自实现 base64：不同 Qt 版本不一定有 Qt.btoa
+    function b64(str) {
+        var tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        var out = []
+        var n = str.length
+        for (var i = 0; i < n; i += 3) {
+            var c1 = str.charCodeAt(i) & 255
+            var c2 = i + 1 < n ? (str.charCodeAt(i + 1) & 255) : 0
+            var c3 = i + 2 < n ? (str.charCodeAt(i + 2) & 255) : 0
+            out.push(tbl.charAt(c1 >> 2),
+                     tbl.charAt(((c1 & 3) << 4) | (c2 >> 4)),
+                     i + 1 < n ? tbl.charAt(((c2 & 15) << 2) | (c3 >> 6)) : "=",
+                     i + 2 < n ? tbl.charAt(c3 & 63) : "=")
+        }
+        return out.join("")
+    }
+
     function icoSource(name, color, size, filled) {
+        var key = name + "|" + color + "|" + size + "|" + (filled ? 1 : 0)
+        var hit = _icoCache[key]
+        if (hit !== undefined) return hit
+
         var paths = iconPaths[name] || []
         var d = ""
         for (var i = 0; i < paths.length; ++i) d += '<path d="' + paths[i] + '"/>'
@@ -210,7 +130,9 @@ Item {
         var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">'
                 + '<g fill="' + (filled ? color : "none") + '" stroke="' + color + '" stroke-width="' + sw
                 + '" stroke-linecap="round" stroke-linejoin="round">' + d + '</g></svg>'
-        return "data:image/svg+xml;base64," + b64(svg)
+        var src = "data:image/svg+xml;base64," + b64(svg)
+        _icoCache[key] = src
+        return src
     }
 
     // 0 = 常规深色底（右上红 / 左下蓝径向光）；1 = 播放页（叠加封面的暗化底）
@@ -253,5 +175,12 @@ Item {
              + '<rect width="320" height="170" fill="url(#g2)"/></svg>'
     }
 
-    function bgSource(kind) { return "data:image/svg+xml;base64," + b64(bgSvg(kind)) }
+    function bgSource(kind) {
+        var key = String(kind)
+        var hit = _bgCache[key]
+        if (hit !== undefined) return hit
+        var src = "data:image/svg+xml;base64," + b64(bgSvg(kind))
+        _bgCache[key] = src
+        return src
+    }
 }

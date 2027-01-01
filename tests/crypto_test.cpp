@@ -1,5 +1,7 @@
-// 主机端加密回归测试（GitHub Actions 的 ubuntu job 用 g++ 编译运行）。
-// 向量由旧 Go 实现的 crypto.go 生成，保证 C++ 移植后 weapi 输出逐字节一致。
+// 主机端加密回归测试（本机 g++ + Qt5Core 编译运行）：
+//   g++ -std=c++17 -fPIC -Isrc tests/crypto_test.cpp src/core/Crypto.cpp \
+//       $(pkg-config --cflags --libs Qt5Core) -o /tmp/crypto_test && /tmp/crypto_test
+// 向量由早期 Go 实现的 crypto.go 生成，保证 C++ 实现输出逐字节一致。
 #include "core/Crypto.h"
 
 #include <QString>

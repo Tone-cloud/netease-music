@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 构建 + 打包（Linux / WSL / GitHub Actions）
-# v2.0.0：后端在 C++ 插件进程内，仅产出 libnetease_player.so + QML 的单包。
+# 构建 + 打包（Linux / WSL）
+# 后端在 C++ 插件进程内，仅产出 libnetease_player.so + QML 的单包。
 # 需先配置好 qmake（词典笔专用 ARM64 Qt 5.15.2 SDK）。
 set -euo pipefail
 cd "$(dirname "$0")"

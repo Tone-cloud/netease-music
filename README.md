@@ -90,8 +90,6 @@ make -j$(nproc)   # 产出 build/libnetease_player.so
 
 Windows 下可用 `pwsh -File .\package.ps1` 打包（需先把 `libnetease_player.so` 放到 `build\`）。
 
-推送 `v*` 标签会自动构建并发布 GitHub Release。
-
 ## 第三方组件
 
 - [Nayuki QR Code generator](https://github.com/nayuki/QR-Code-generator)（MIT License）——用于本地渲染登录二维码。

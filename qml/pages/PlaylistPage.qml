@@ -1,5 +1,6 @@
 import QtQuick 2.12
 import "../components"
+import "../components/Format.js" as Fmt
 
 Rectangle {
     id: playlistPage
@@ -406,11 +407,7 @@ Rectangle {
         }
     }
 
-    function formatCount(n) {
-        if (n >= 100000000) return (n / 100000000).toFixed(1) + "亿"
-        if (n >= 10000) return (n / 10000).toFixed(1) + "万"
-        return n
-    }
+    function formatCount(n) { return Fmt.count(n) }
 
     function load(id) {
         if (!id) return
@@ -486,24 +483,7 @@ Rectangle {
     }
 
     function parseSongs(tracks) {
-        var list = []
-        for (var i = 0; i < Math.min(tracks.length, 50); i++) {
-            var s = tracks[i]
-            if (!s) continue
-            var artists = []
-            var artistList = s.ar || s.artists || []
-            if (artistList) for (var j = 0; j < artistList.length; j++) artists.push(artistList[j].name)
-            var album = s.al || s.album || {}
-            list.push({
-                id: s.id,
-                name: s.name,
-                artist: artists.join(" / "),
-                album: album.name || "",
-                duration: s.dt || s.duration || 0,
-                cover: album.picUrl || album.pic || ""
-            })
-        }
-        playlistPage.songs = list
+        playlistPage.songs = Fmt.parseSongs(tracks, 50)
     }
 
     function parseRecentSongs(items) {

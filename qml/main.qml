@@ -148,12 +148,7 @@ Rectangle {
         if (!props || Object.keys(props).length === 0) restorePageState(page)
         _animating = true
         currentPage = page
-        if (page === "playlist") {
-            Qt.callLater(function() {
-                if (playlistLoader.item && root.playlistId)
-                    playlistLoader.item.load(root.playlistId)
-            })
-        }
+        // playlist 页首次创建由 Loader.onLoaded 加载；同页切换由 onPlaylistIdChanged 加载
         pageTransition.restart()
         animGuardTimer.restart()
     }
@@ -555,9 +550,13 @@ Rectangle {
     // ══════════════════════════════════════════════
     // 喜欢 / 评论数
     // ══════════════════════════════════════════════
+    function isLocalSong(song) {
+        if (!song) return false
+        return song.isLocal === true || String(song.id).indexOf("local:") === 0
+    }
+
     function isSongLiked(song) {
-        if (!song || song.isLocal === true) return false
-        if (String(song.id).indexOf("local:") === 0) return false
+        if (!song || root.isLocalSong(song)) return false
         return root.likedMap[String(song.id)] === true
     }
 
@@ -580,7 +579,7 @@ Rectangle {
             root.showToast("还没有选择歌曲")
             return
         }
-        if (root.currentSong.isLocal === true || String(root.currentSong.id).indexOf("local:") === 0) {
+        if (root.isLocalSong(root.currentSong)) {
             root.showToast("本地歌曲暂不支持喜欢")
             return
         }
@@ -610,8 +609,7 @@ Rectangle {
     }
 
     function loadCommentCountForCurrent() {
-        if (!root.currentSong || root.currentSong.isLocal === true
-                || String(root.currentSong.id).indexOf("local:") === 0) {
+        if (!root.currentSong || root.isLocalSong(root.currentSong)) {
             root.currentCommentCount = 0
             return
         }
@@ -628,7 +626,7 @@ Rectangle {
             root.showToast("还没有选择歌曲")
             return
         }
-        if (root.currentSong.isLocal === true || String(root.currentSong.id).indexOf("local:") === 0) {
+        if (root.isLocalSong(root.currentSong)) {
             root.showToast("本地歌曲暂无评论")
             return
         }
@@ -956,28 +954,30 @@ Rectangle {
     }
 
     function updateLyricAt(pos) {
-        if (root.lyricLines.length === 0) return
+        var lines = root.lyricLines
+        var n = lines.length
+        if (n === 0) return
+        // 歌词按时间升序：二分找最后一条 time <= pos + 150，避免每次轮询线性扫描
+        var target = pos + 150
+        var lo = 0
+        var hi = n - 1
         var idx = -1
-        for (var i = 0; i < root.lyricLines.length; i++) {
-            if (root.lyricLines[i].time <= pos + 150) idx = i
-            else break
+        while (lo <= hi) {
+            var mid = (lo + hi) >> 1
+            if (lines[mid].time <= target) { idx = mid; lo = mid + 1 }
+            else hi = mid - 1
         }
         root.lyricIndex = idx
-        if (idx < 0) {
-            root.prevLyricText = ""
-            root.currentLyricText = root.lyricLines[0].text
-            root.nextLyricText = root.lyricLines.length > 1 ? root.lyricLines[1].text : ""
-        } else {
-            root.prevLyricText = idx > 0 ? root.lyricLines[idx - 1].text : ""
-            root.currentLyricText = root.lyricLines[idx].text
-            root.nextLyricText = (idx + 1 < root.lyricLines.length) ? root.lyricLines[idx + 1].text : ""
-        }
+        var cur = idx < 0 ? 0 : idx
+        root.prevLyricText = cur > 0 ? lines[cur - 1].text : ""
+        root.currentLyricText = lines[cur].text
+        root.nextLyricText = cur + 1 < n ? lines[cur + 1].text : ""
     }
 
     // ── 下载 ──
     function downloadSong(song, includeLyrics) {
         if (!song) return
-        if (song.isLocal === true) {
+        if (root.isLocalSong(song)) {
             root.showToast("本地歌曲无需下载")
             return
         }

@@ -45,6 +45,13 @@ qint64 idToInt64(const QJSValue &v, qint64 fallback = 0) {
 
 QJsonValue num(qint64 v) { return QJsonValue(static_cast<double>(v)); }
 
+bool numericIdString(const QJSValue &v, QString &out) {
+    out = idToString(v);
+    bool ok = false;
+    out.toLongLong(&ok);
+    return !out.isEmpty() && ok;
+}
+
 } // namespace
 
 NeteaseApi::NeteaseApi(QJSEngine *engine, QObject *parent) : QObject(parent), m_engine(engine) {
@@ -73,6 +80,7 @@ void NeteaseApi::shutdown() {
     m_shuttingDown = true;
     if (m_weapi) m_weapi->cancelAll();
     if (m_downloads) m_downloads->shutdown();
+    m_offline.flush();
 }
 
 void NeteaseApi::deliver(QJSValue callback, const QJsonObject &data) {
@@ -130,12 +138,24 @@ void NeteaseApi::serveUserEndpoint(const QString &key,
         if (!self || self->m_shuttingDown) return;
         if (error.isEmpty()) {
             self->m_offline.put(key, data);
+            self->scheduleOfflineFlush();
             self->deliver(onSuccess, data);
         } else if (self->m_offline.has(key)) {
             self->deliver(onSuccess, self->m_offline.get(key));
         } else {
             self->deliverFailure(onSuccess, onError, error);
         }
+    });
+}
+
+void NeteaseApi::scheduleOfflineFlush() {
+    if (m_offlineFlushQueued) return;
+    m_offlineFlushQueued = true;
+    QPointer<NeteaseApi> self(this);
+    QTimer::singleShot(0, this, [self]() {
+        if (!self) return;
+        self->m_offlineFlushQueued = false;
+        self->m_offline.flush();
     });
 }
 
@@ -147,16 +167,7 @@ void NeteaseApi::ping(const QJSValue &onSuccess) { deliverBool(onSuccess, true);
 
 void NeteaseApi::search(const QString &keywords, const QJSValue &onSuccess,
                         const QJSValue &onError) {
-    if (keywords.trimmed().isEmpty()) {
-        deliverFailure(onSuccess, onError, QStringLiteral("缺少 keywords"));
-        return;
-    }
-    QJsonObject body;
-    body.insert(QStringLiteral("s"), keywords);
-    body.insert(QStringLiteral("type"), 1);
-    body.insert(QStringLiteral("limit"), 30);
-    body.insert(QStringLiteral("offset"), 0);
-    postJson(QStringLiteral("/weapi/search/get"), body, onSuccess, onError);
+    searchType(keywords, 1, 30, 0, onSuccess, onError);
 }
 
 void NeteaseApi::searchType(const QString &keywords, int type, int limit, int offset,
@@ -222,16 +233,7 @@ void NeteaseApi::toplist(const QJSValue &onSuccess, const QJSValue &onError) {
 
 void NeteaseApi::topListDetail(const QJSValue &id, const QJSValue &onSuccess,
                                const QJSValue &onError) {
-    const QString sid = idToString(id);
-    if (sid.isEmpty()) {
-        deliverFailure(onSuccess, onError, QStringLiteral("缺少 id"));
-        return;
-    }
-    QJsonObject body;
-    body.insert(QStringLiteral("id"), static_cast<double>(sid.toLongLong()));
-    body.insert(QStringLiteral("n"), 1000);
-    body.insert(QStringLiteral("s"), 8);
-    postJson(QStringLiteral("/weapi/v6/playlist/detail"), body, onSuccess, onError);
+    playlistDetail(id, onSuccess, onError); // 排行榜详情与歌单详情是同一接口
 }
 
 void NeteaseApi::playlistDetail(const QJSValue &id, const QJSValue &onSuccess,
@@ -309,10 +311,8 @@ void NeteaseApi::categoryPlaylists(const QString &cat, int limit, int offset,
 
 void NeteaseApi::artistSongs(const QJSValue &id, const QJSValue &onSuccess,
                              const QJSValue &onError) {
-    const QString sid = idToString(id);
-    bool ok = false;
-    sid.toLongLong(&ok);
-    if (sid.isEmpty() || !ok) {
+    QString sid;
+    if (!numericIdString(id, sid)) {
         deliverFailure(onSuccess, onError, QStringLiteral("缺少 id"));
         return;
     }
@@ -321,10 +321,8 @@ void NeteaseApi::artistSongs(const QJSValue &id, const QJSValue &onSuccess,
 
 void NeteaseApi::albumSongs(const QJSValue &id, const QJSValue &onSuccess,
                             const QJSValue &onError) {
-    const QString sid = idToString(id);
-    bool ok = false;
-    sid.toLongLong(&ok);
-    if (sid.isEmpty() || !ok) {
+    QString sid;
+    if (!numericIdString(id, sid)) {
         deliverFailure(onSuccess, onError, QStringLiteral("缺少 id"));
         return;
     }
@@ -358,25 +356,50 @@ void NeteaseApi::comments(const QJSValue &songId, int offset, int limit,
 void NeteaseApi::commentCounts(const QString &ids, const QJSValue &onSuccess,
                                const QJSValue &onError) {
     Q_UNUSED(onError);
+    // 评论总数缓存 10 分钟：重复搜索同一批歌曲时不再逐个请求
+    static const qint64 kTtlMs = 10 * 60 * 1000;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (m_commentCounts.size() > 512) {
+        for (auto it = m_commentCounts.begin(); it != m_commentCounts.end();) {
+            if (now - it.value().second >= kTtlMs) it = m_commentCounts.erase(it);
+            else ++it;
+        }
+    }
+
+    QJsonObject counts;
+    QStringList pendingIds;
+    const QStringList parts = ids.split(QLatin1Char(','));
+    for (const QString &raw : parts) {
+        const QString s = raw.trimmed();
+        bool ok = false;
+        const qint64 id = s.toLongLong(&ok);
+        if (s.isEmpty() || !ok || id <= 0) continue;
+        if (counts.contains(s) || pendingIds.contains(s)) continue;
+        const auto hit = m_commentCounts.constFind(s);
+        if (hit != m_commentCounts.constEnd() && now - hit.value().second < kTtlMs) {
+            counts.insert(s, hit.value().first);
+            continue;
+        }
+        if (pendingIds.size() >= 15) break;
+        pendingIds.append(s);
+    }
+    if (pendingIds.isEmpty()) {
+        counts.insert(QStringLiteral("code"), 200);
+        deliver(onSuccess, counts);
+        return;
+    }
+
     QPointer<NeteaseApi> self(this);
     struct State {
         QJsonObject counts;
         int pending = 0;
     };
     auto state = std::make_shared<State>();
-    const QStringList parts = ids.split(QLatin1Char(','));
-    int launched = 0;
-    for (const QString &raw : parts) {
-        if (launched >= 15) break;
-        const QString s = raw.trimmed();
-        bool ok = false;
-        const qint64 id = s.toLongLong(&ok);
-        if (s.isEmpty() || !ok || id <= 0) continue;
-        if (state->counts.contains(s)) continue;
-        state->pending += 1;
-        launched += 1;
+    state->counts = counts;
+    state->pending = pendingIds.size();
+    for (const QString &s : pendingIds) {
         QJsonObject body;
-        body.insert(QStringLiteral("rid"), num(id));
+        body.insert(QStringLiteral("rid"), num(s.toLongLong()));
         body.insert(QStringLiteral("limit"), 1);
         body.insert(QStringLiteral("offset"), 0);
         body.insert(QStringLiteral("beforeTime"), 0);
@@ -386,6 +409,8 @@ void NeteaseApi::commentCounts(const QString &ids, const QJSValue &onSuccess,
                 if (!self || self->m_shuttingDown) return;
                 const int total = error.isEmpty() ? data.value(QStringLiteral("total")).toInt(0) : 0;
                 state->counts.insert(s, total);
+                self->m_commentCounts.insert(
+                    s, qMakePair(total, QDateTime::currentMSecsSinceEpoch()));
                 state->pending -= 1;
                 if (state->pending <= 0) {
                     QJsonObject out = state->counts;
@@ -394,20 +419,13 @@ void NeteaseApi::commentCounts(const QString &ids, const QJSValue &onSuccess,
                 }
             });
     }
-    if (launched == 0) {
-        QJsonObject out;
-        out.insert(QStringLiteral("code"), 200);
-        deliver(onSuccess, out);
-    }
 }
 
 void NeteaseApi::commentLike(const QJSValue &songId, const QJSValue &commentId, bool like,
                              const QJSValue &onSuccess, const QJSValue &onError) {
-    const QString sid = idToString(songId);
+    QString sid;
     const qint64 cid = idToInt64(commentId, 0);
-    bool ok = false;
-    sid.toLongLong(&ok);
-    if (sid.isEmpty() || !ok || cid <= 0) {
+    if (!numericIdString(songId, sid) || cid <= 0) {
         deliverFailure(onSuccess, onError, QStringLiteral("评论参数无效"));
         return;
     }
@@ -422,11 +440,9 @@ void NeteaseApi::commentLike(const QJSValue &songId, const QJSValue &commentId, 
 void NeteaseApi::commentPost(const QJSValue &songId, const QString &content,
                              const QJSValue &replyId, const QJSValue &onSuccess,
                              const QJSValue &onError) {
-    const QString sid = idToString(songId);
-    bool ok = false;
-    sid.toLongLong(&ok);
+    QString sid;
     const QString text = content.trimmed();
-    if (sid.isEmpty() || !ok) {
+    if (!numericIdString(songId, sid)) {
         deliverFailure(onSuccess, onError, QStringLiteral("请选择一首在线歌曲"));
         return;
     }
@@ -452,10 +468,8 @@ void NeteaseApi::commentPost(const QJSValue &songId, const QString &content,
 
 void NeteaseApi::likeList(const QJSValue &uid, const QJSValue &onSuccess,
                           const QJSValue &onError) {
-    const QString suid = idToString(uid);
-    bool ok = false;
-    suid.toLongLong(&ok);
-    if (suid.isEmpty() || !ok) {
+    QString suid;
+    if (!numericIdString(uid, suid)) {
         deliverFailure(onSuccess, onError, QStringLiteral("缺少 uid"));
         return;
     }
@@ -599,22 +613,6 @@ void NeteaseApi::like(const QJSValue &id, const QJSValue &likeValue, const QJSVa
     body.insert(QStringLiteral("like"), likeValue.toBool());
     body.insert(QStringLiteral("time"), 25);
     postJson(QStringLiteral("/weapi/radio/like"), body, onSuccess, onError);
-}
-
-void NeteaseApi::importCookies(const QString &musicU, const QJSValue &onSuccess,
-                               const QJSValue &onError) {
-    QPointer<NeteaseApi> self(this);
-    m_weapi->importMusicU(musicU, [self, onSuccess, onError](bool ok, const QString &error) {
-        if (!self || self->m_shuttingDown) return;
-        if (!ok) {
-            self->deliverFailure(onSuccess, onError, error);
-            return;
-        }
-        QJsonObject o;
-        o.insert(QStringLiteral("code"), 200);
-        o.insert(QStringLiteral("msg"), QStringLiteral("登录成功"));
-        self->deliver(onSuccess, o);
-    });
 }
 
 // ───────────────────────── 下载 / 本地 ─────────────────────────

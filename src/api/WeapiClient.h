@@ -14,7 +14,7 @@
 
 class QNetworkReply;
 
-// 持久化到 cookies.json 的 CookieJar（name → value，与旧 Go server 同格式）。
+// 持久化到 cookies.json 的 CookieJar（name → value）。
 class NeteaseCookieJar : public QNetworkCookieJar {
 public:
     explicit NeteaseCookieJar(QObject *parent = nullptr);
@@ -55,9 +55,6 @@ public:
     // 已有 MUSIC_A 时直接回调 true；并发调用会合并为一次请求。
     void ensureAnonymousToken(std::function<void(bool)> cb);
 
-    // 导入 MUSIC_U 登录：写 cookie → 访问首页刷新 → 保存 cookies.json
-    void importMusicU(const QString &musicU, std::function<void(bool, const QString &)> cb);
-
     // 退出登录：清除登录 cookie，保留设备指纹 / __csrf / MUSIC_A
     void clearAuthCookies();
 
@@ -79,7 +76,6 @@ public:
     QNetworkReply *getRaw(const QString &url, int timeoutMs = 30000);
 
     void cancelAll();
-    int pendingCount() const { return m_replies.size(); }
 
 private:
     void track(QNetworkReply *reply);
@@ -107,13 +103,14 @@ private:
 
 // ---------------------------------------------------------------------------
 // 进程内“用户缓存 + 离线模式”存储（user_cache.json）
-// 与旧 Go 版一致：离线模式开启 → 只读缓存；关闭 → 先请求上游，失败回退缓存。
+// 离线模式开启 → 只读缓存；关闭 → 先请求上游，失败回退缓存。
+// put() 只更新内存，由调用方合并后用 flush() 写盘，避免每次响应都整体序列化。
 // ---------------------------------------------------------------------------
 class NeteaseOfflineStore {
 public:
     void load();
-    void save() const;
     void clear();
+    void flush();
 
     bool offline() const { return m_offline; }
     void setOffline(bool on);
@@ -124,6 +121,9 @@ public:
     int count() const { return m_cache.size(); }
 
 private:
+    void writeToDisk() const;
+
     bool m_offline = false;
+    bool m_dirty = false;
     QMap<QString, QJsonObject> m_cache;
 };

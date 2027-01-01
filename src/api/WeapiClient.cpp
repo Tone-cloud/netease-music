@@ -88,6 +88,41 @@ void NeteaseCookieJar::removeCookie(const QString &name) {
 
 void NeteaseCookieJar::clearAll() { setAllCookies(QList<QNetworkCookie>()); }
 
+namespace {
+
+// 统一的 JSON 响应收尾：读响应 → 释放 reply → 错误/解析处理 → 回调
+void finishJsonReply(QNetworkReply *reply, const char *tag, const QString &path,
+                     const NeteaseWeapi::JsonCallback &cb) {
+    const QByteArray data = reply->readAll();
+    const QNetworkReply::NetworkError err = reply->error();
+    const QString errStr = reply->errorString();
+    reply->deleteLater();
+
+    const QString label = QStringLiteral("[%1]").arg(QString::fromLatin1(tag));
+    if (err != QNetworkReply::NoError) {
+        qWarning() << label << path << "network error:" << errStr;
+        if (cb) cb(QJsonObject(), errStr);
+        return;
+    }
+    QJsonParseError pe{};
+    const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        qWarning() << label << path << "json parse error:" << pe.errorString() << data.left(200);
+        if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
+        return;
+    }
+    if (cb) cb(doc.object(), QString());
+}
+
+const QByteArray &desktopUserAgent() {
+    static const QByteArray ua = QByteArrayLiteral(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    return ua;
+}
+
+} // namespace
+
 // ───────────────────────── Weapi ─────────────────────────
 
 NeteaseWeapi::NeteaseWeapi(QObject *parent) : QObject(parent) {
@@ -284,9 +319,7 @@ void NeteaseWeapi::syncEapiToMain() {
 }
 
 void NeteaseWeapi::applyCommonHeaders(QNetworkRequest &req, bool weapi) {
-    req.setRawHeader("User-Agent",
-                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    req.setRawHeader("User-Agent", desktopUserAgent());
     req.setRawHeader("Referer", "https://music.163.com/");
     req.setRawHeader("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
     if (weapi) {
@@ -325,9 +358,7 @@ void NeteaseWeapi::initializeCookies(std::function<void()> onFinished) {
     ensureDeviceIdentity();
 
     QNetworkRequest req(QUrl(QStringLiteral("https://music.163.com/")));
-    req.setRawHeader("User-Agent",
-                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    req.setRawHeader("User-Agent", desktopUserAgent());
     req.setRawHeader(
         "Accept",
         "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8");
@@ -339,38 +370,6 @@ void NeteaseWeapi::initializeCookies(std::function<void()> onFinished) {
         reply->deleteLater();
         m_jar->saveToFile(netease::cookiesFile());
         if (onFinished) onFinished();
-    });
-}
-
-void NeteaseWeapi::importMusicU(const QString &musicU, std::function<void(bool, const QString &)> cb) {
-    if (musicU.isEmpty()) {
-        if (cb) cb(false, QStringLiteral("MUSIC_U 不能为空"));
-        return;
-    }
-    m_jar->setSimpleCookie(QStringLiteral("MUSIC_U"), musicU);
-    if (!m_jar->hasCookie(QStringLiteral("__csrf")))
-        m_jar->setSimpleCookie(QStringLiteral("__csrf"), netease::randomHex(32));
-    if (!m_jar->hasCookie(QStringLiteral("NMTID")))
-        m_jar->setSimpleCookie(QStringLiteral("NMTID"), netease::randomAlnum(22));
-    m_jar->setSimpleCookie(QStringLiteral("os"), QStringLiteral("pc"));
-    ensureDeviceIdentity();
-
-    // 访问首页，让服务器补 __csrf / NMTID 等并验证登录态
-    QNetworkRequest req(QUrl(QStringLiteral("https://music.163.com/")));
-    req.setRawHeader("User-Agent",
-                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-    req.setRawHeader("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
-    req.setRawHeader("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
-    QNetworkReply *reply = m_nam->get(req);
-    track(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, cb]() {
-        untrack(reply);
-        const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        reply->deleteLater();
-        m_jar->saveToFile(netease::cookiesFile());
-        const bool ok = http >= 200 && http < 500;
-        if (cb) cb(ok, ok ? QString() : QStringLiteral("无法连接网易云音乐"));
     });
 }
 
@@ -415,25 +414,7 @@ void NeteaseWeapi::weapiPost(const QString &path, const QJsonObject &body, JsonC
     track(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, path, cb]() {
         untrack(reply);
-        const QByteArray data = reply->readAll();
-        const QNetworkReply::NetworkError err = reply->error();
-        const QString errStr = reply->errorString();
-        reply->deleteLater();
-
-        if (err != QNetworkReply::NoError) {
-            qWarning() << "[weapi]" << path << "network error:" << errStr;
-            if (cb) cb(QJsonObject(), errStr);
-            return;
-        }
-        QJsonParseError pe{};
-        const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
-        if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
-            qWarning() << "[weapi]" << path << "json parse error:" << pe.errorString()
-                       << data.left(200);
-            if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
-            return;
-        }
-        if (cb) cb(doc.object(), QString());
+        finishJsonReply(reply, "weapi", path, cb);
     });
 }
 
@@ -446,23 +427,7 @@ void NeteaseWeapi::simpleGet(const QString &path, JsonCallback cb) {
     track(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, path, cb]() {
         untrack(reply);
-        const QByteArray data = reply->readAll();
-        const QNetworkReply::NetworkError err = reply->error();
-        const QString errStr = reply->errorString();
-        reply->deleteLater();
-        if (err != QNetworkReply::NoError) {
-            qWarning() << "[simpleGet]" << path << "network error:" << errStr;
-            if (cb) cb(QJsonObject(), errStr);
-            return;
-        }
-        QJsonParseError pe{};
-        const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
-        if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
-            qWarning() << "[simpleGet]" << path << "json parse error:" << pe.errorString();
-            if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
-            return;
-        }
-        if (cb) cb(doc.object(), QString());
+        finishJsonReply(reply, "simpleGet", path, cb);
     });
 }
 
@@ -482,23 +447,7 @@ void NeteaseWeapi::desktopGet(const QString &path, JsonCallback cb) {
     track(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, path, cb]() {
         untrack(reply);
-        const QByteArray data = reply->readAll();
-        const QNetworkReply::NetworkError err = reply->error();
-        const QString errStr = reply->errorString();
-        reply->deleteLater();
-        if (err != QNetworkReply::NoError) {
-            qWarning() << "[desktopGet]" << path << "network error:" << errStr;
-            if (cb) cb(QJsonObject(), errStr);
-            return;
-        }
-        QJsonParseError pe{};
-        const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
-        if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
-            qWarning() << "[desktopGet]" << path << "json parse error:" << pe.errorString();
-            if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
-            return;
-        }
-        if (cb) cb(doc.object(), QString());
+        finishJsonReply(reply, "desktopGet", path, cb);
     });
 }
 
@@ -547,26 +496,8 @@ void NeteaseWeapi::eapiPost(const QString &endpoint, const QString &innerPath,
     track(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, endpoint, cb]() {
         untrack(reply);
-        const QByteArray data = reply->readAll();
-        const QNetworkReply::NetworkError err = reply->error();
-        const QString errStr = reply->errorString();
-        reply->deleteLater();
         syncEapiToMain();
-
-        if (err != QNetworkReply::NoError) {
-            qWarning() << "[eapi]" << endpoint << "network error:" << errStr;
-            if (cb) cb(QJsonObject(), errStr);
-            return;
-        }
-        QJsonParseError pe{};
-        const QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
-        if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
-            qWarning() << "[eapi]" << endpoint << "parse error:" << pe.errorString()
-                       << data.left(200);
-            if (cb) cb(QJsonObject(), QStringLiteral("响应解析失败"));
-            return;
-        }
-        if (cb) cb(doc.object(), QString());
+        finishJsonReply(reply, "eapi", endpoint, cb);
     });
 }
 
@@ -668,9 +599,7 @@ void NeteaseWeapi::wearablePost(const QString &apiPath, const QJsonObject &param
 
 QNetworkReply *NeteaseWeapi::getRaw(const QString &url, int timeoutMs) {
     QNetworkRequest req(url);
-    req.setRawHeader("User-Agent",
-                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                     "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    req.setRawHeader("User-Agent", desktopUserAgent());
     req.setRawHeader("Referer", "https://music.163.com/");
     req.setRawHeader("Accept", "*/*");
     req.setTransferTimeout(timeoutMs);
@@ -689,6 +618,7 @@ void NeteaseWeapi::cancelAll() {
 // ───────────────────────── Offline store ─────────────────────────
 
 void NeteaseOfflineStore::load() {
+    m_dirty = false;
     QFile f(netease::userCacheFile());
     if (!f.open(QIODevice::ReadOnly)) return;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
@@ -703,7 +633,7 @@ void NeteaseOfflineStore::load() {
     qInfo() << "[offline] loaded" << m_cache.size() << "cached responses, offline:" << m_offline;
 }
 
-void NeteaseOfflineStore::save() const {
+void NeteaseOfflineStore::writeToDisk() const {
     QJsonObject cache;
     for (auto it = m_cache.constBegin(); it != m_cache.constEnd(); ++it)
         cache.insert(it.key(), it.value());
@@ -716,15 +646,23 @@ void NeteaseOfflineStore::save() const {
     f.commit();
 }
 
+void NeteaseOfflineStore::flush() {
+    if (!m_dirty) return;
+    m_dirty = false;
+    writeToDisk();
+}
+
 void NeteaseOfflineStore::clear() {
     m_cache.clear();
     m_offline = false;
-    save();
+    m_dirty = true;
+    flush();
 }
 
 void NeteaseOfflineStore::setOffline(bool on) {
     m_offline = on;
-    save();
+    m_dirty = true;
+    flush();
 }
 
 QJsonObject NeteaseOfflineStore::get(const QString &key) const {
@@ -737,5 +675,5 @@ QJsonObject NeteaseOfflineStore::get(const QString &key) const {
 
 void NeteaseOfflineStore::put(const QString &key, const QJsonObject &data) {
     m_cache.insert(key, data);
-    save();
+    m_dirty = true; // 由调用方合并后 flush()
 }
