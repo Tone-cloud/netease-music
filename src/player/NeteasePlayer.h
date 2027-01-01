@@ -57,6 +57,8 @@ public slots:
     /// 当前播放进度 / 总时长（毫秒，取不到返回 0）
     Q_INVOKABLE qint64 positionMs();
     Q_INVOKABLE qint64 durationMs();
+    /// 跳转到指定进度（ms）：调用宿主 YMediaPlayerManager::setCurrentPos，失败返回 false
+    Q_INVOKABLE bool seekTo(qint64 ms);
     /// 直接扫描本地音乐目录（/userdisk/Music），返回 JSON 数组
     /// 不依赖网络，离线时本地音乐页用它兜底
     Q_INVOKABLE QString scanLocalMusic();

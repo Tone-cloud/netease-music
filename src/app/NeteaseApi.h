@@ -29,6 +29,12 @@ public:
     // ── 内容 ──
     Q_INVOKABLE void search(const QString &keywords, const QJSValue &onSuccess,
                             const QJSValue &onError);
+    // 分类搜索：type 1=单曲 10=专辑 100=歌手 1000=歌单
+    Q_INVOKABLE void searchType(const QString &keywords, int type, int limit, int offset,
+                                const QJSValue &onSuccess, const QJSValue &onError);
+    // 歌曲详情（评论数、封面等），ids 逗号分隔
+    Q_INVOKABLE void songDetail(const QString &ids, const QJSValue &onSuccess,
+                                const QJSValue &onError);
     Q_INVOKABLE void recommend(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void dailyRecommend(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void toplist(const QJSValue &onSuccess, const QJSValue &onError);
@@ -45,6 +51,32 @@ public:
                            const QJSValue &onError);
     Q_INVOKABLE void lyricFile(const QString &path, const QJSValue &onSuccess,
                                const QJSValue &onError);
+    // 分类歌单（场景电台：学习/夜晚/驾车/运动…）
+    Q_INVOKABLE void categoryPlaylists(const QString &cat, int limit, int offset,
+                                       const QJSValue &onSuccess, const QJSValue &onError);
+    // 歌手热门歌曲 / 专辑歌曲
+    Q_INVOKABLE void artistSongs(const QJSValue &id, const QJSValue &onSuccess,
+                                 const QJSValue &onError);
+    Q_INVOKABLE void albumSongs(const QJSValue &id, const QJSValue &onSuccess,
+                                const QJSValue &onError);
+
+    // ── 评论 / 喜欢 ──
+    // 歌曲评论列表（含热评）：offset/limit 分页，beforeTime 用于时间游标
+    Q_INVOKABLE void comments(const QJSValue &songId, int offset, int limit,
+                              const QJSValue &beforeTime, const QJSValue &onSuccess,
+                              const QJSValue &onError);
+    // 批量取评论总数（ids 逗号分隔，最多 15 首），回调返回 { code, counts: { "<id>": n } }
+    Q_INVOKABLE void commentCounts(const QString &ids, const QJSValue &onSuccess,
+                                   const QJSValue &onError);
+    Q_INVOKABLE void commentLike(const QJSValue &songId, const QJSValue &commentId, bool like,
+                                 const QJSValue &onSuccess, const QJSValue &onError);
+    // 发评论 / 回复评论（replyId > 0 时为回复）
+    Q_INVOKABLE void commentPost(const QJSValue &songId, const QString &content,
+                                 const QJSValue &replyId, const QJSValue &onSuccess,
+                                 const QJSValue &onError);
+    // 我喜欢的音乐 id 列表
+    Q_INVOKABLE void likeList(const QJSValue &uid, const QJSValue &onSuccess,
+                              const QJSValue &onError);
 
     // ── 账号 ──
     Q_INVOKABLE void loginStatus(const QJSValue &onSuccess, const QJSValue &onError);

@@ -527,6 +527,23 @@ qint64 NeteasePlayer::durationMs() {
     return v > 0 ? v : 0;
 }
 
+// 跳转进度：宿主符号 _ZN19YMediaPlayerManager13setCurrentPosERKx（const qint64&），
+// 与 PenMods MusicPlayer 切歌归零进度用的是同一个符号。
+bool NeteasePlayer::seekTo(qint64 ms) {
+    if (ms < 0) ms = 0;
+    typedef void *(*InstanceFunc)();
+    typedef void *(*SetPosFunc)(void *, const qint64 &);
+    auto mpmInstance = (InstanceFunc)resolveSymbol("_ZN10YSingletonI19YMediaPlayerManagerE8instanceEv");
+    auto setPos = (SetPosFunc)resolveSymbol("_ZN19YMediaPlayerManager13setCurrentPosERKx");
+    if (!mpmInstance || !setPos) return false;
+    void *mpm = mpmInstance();
+    if (!mpm) return false;
+    qint64 pos = ms;
+    setPos(mpm, pos);
+    qDebug() << "[NeteasePlayer] seekTo" << ms << "ok";
+    return true;
+}
+
 // 直接扫描本地音乐目录，离线兜底（字段与 Go server /local/list 保持一致）
 QString NeteasePlayer::scanLocalMusic() {
     QJsonArray arr;
