@@ -281,9 +281,16 @@ static bool hasSystemPlayerSymbols() {
     return true;
 }
 
-NeteasePlayer::NeteasePlayer(QObject *parent) : QObject(parent) {}
+NeteasePlayer *NeteasePlayer::s_instance = nullptr;
 
-NeteasePlayer::~NeteasePlayer() { stop(); }
+NeteasePlayer *NeteasePlayer::instance() { return s_instance; }
+
+NeteasePlayer::NeteasePlayer(QObject *parent) : QObject(parent) { s_instance = this; }
+
+NeteasePlayer::~NeteasePlayer() {
+    if (s_instance == this) s_instance = nullptr;
+    stop();
+}
 
 void NeteasePlayer::play(const QString &source) {
     qDebug() << "[NeteasePlayer] play called, source:" << source;

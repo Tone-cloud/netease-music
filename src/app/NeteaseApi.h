@@ -40,6 +40,9 @@ public:
     Q_INVOKABLE void songDetail(const QString &ids, const QJSValue &onSuccess,
                                 const QJSValue &onError);
     Q_INVOKABLE void recommend(const QJSValue &onSuccess, const QJSValue &onError);
+    // 推荐歌单「换一批」：按 offset 拉取新一批个性化歌单
+    Q_INVOKABLE void recommendMore(int offset, const QJSValue &onSuccess,
+                                   const QJSValue &onError);
     Q_INVOKABLE void dailyRecommend(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void toplist(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void topListDetail(const QJSValue &id, const QJSValue &onSuccess,
@@ -109,7 +112,8 @@ public:
                                 const QJSValue &onSuccess, const QJSValue &onError);
 
     // ── 下载 / 本地 ──
-    // level: standard(128k) | higher(192k) | exhigh(320k)
+    // level: standard(128k) | higher(192k) | exhigh(320k) | lossless(FLAC) |
+    //        hires(Hi-Res) | jyeffect(超清母带) | sky(沉浸声) | jymaster(大师)
     Q_INVOKABLE void download(const QJSValue &id, const QString &name, const QString &artist,
                               const QJSValue &withLyrics, const QString &level,
                               const QJSValue &onSuccess, const QJSValue &onError);
@@ -121,9 +125,14 @@ public:
     Q_INVOKABLE void batchStatus(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void batchCancel(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void transferStatus(const QJSValue &onSuccess, const QJSValue &onError);
+    // 暂停 / 继续当前下载（单曲或批量当前曲目）
+    Q_INVOKABLE void pauseDownload(const QJSValue &onSuccess, const QJSValue &onError);
+    Q_INVOKABLE void resumeDownload(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void localList(const QJSValue &onSuccess, const QJSValue &onError);
     Q_INVOKABLE void localDelete(const QString &path, const QJSValue &onSuccess,
                                  const QJSValue &onError);
+    Q_INVOKABLE void localDeleteMany(const QJSValue &paths, const QJSValue &onSuccess,
+                                     const QJSValue &onError);
 
     // ── 搜索历史 ──
     Q_INVOKABLE void getSearchHistory(const QJSValue &onSuccess, const QJSValue &onError);

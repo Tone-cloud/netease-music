@@ -1,5 +1,6 @@
 import QtQuick 2.12
 import "../components"
+import "../components/Format.js" as Fmt
 
 // 本地音乐：文件管理器式目录浏览。
 // 根目录列出文件夹；点击文件夹进入，查看子文件夹与该目录下的音频文件，返回键逐级返回上级。
@@ -14,6 +15,7 @@ Rectangle {
     signal backClicked()
     signal playLocal(var file, var contextSongs)
     signal loaded(var item)
+    signal toastMessage(string msg)
 
     property var files: []
     property string currentDir: ""          // 相对 /userdisk/Music 的目录路径，"" 为根目录
@@ -23,6 +25,9 @@ Rectangle {
     property var player: null
     property string selectedPath: ""
     property string selectedName: ""
+    property bool selecting: false          // 多选模式
+    property var selectedList: []
+    property var pendingPaths: []           // 待删除路径列表（确认弹窗用）
 
     Component.onCompleted: {
         localPage.loaded(localPage)
@@ -182,6 +187,10 @@ Rectangle {
     }
 
     function handleBack() {
+        if (localPage.selecting) {
+            localPage.exitSelection()
+            return
+        }
         if (localPage.currentDir !== "") {
             localPage.enterFolder(localPage.parentDir(localPage.currentDir))
         } else {
@@ -203,6 +212,7 @@ Rectangle {
                 localPage.files = d.files
                 if (!localPage.dirExists(localPage.currentDir)) localPage.currentDir = ""
                 localPage.buildRows()
+                localPage.pruneSelection()
             } else {
                 console.log("[local] /local/list 返回异常，切换到插件扫描")
                 localPage.loadFromPlugin()
@@ -237,15 +247,115 @@ Rectangle {
         localPage.buildRows()
     }
 
-    function deleteFile(path) {
-        ApiClient.localDelete(path, function(d) {
+    // ── 多选批量管理 ──
+    function hasAudioInDir() {
+        for (var i = 0; i < localPage.rows.length; ++i) {
+            if (localPage.rows[i].isFolder !== true) return true
+        }
+        return false
+    }
+
+    function startSelection() {
+        if (localPage.offlineMode || !localPage.hasAudioInDir()) {
+            localPage.toastMessage(localPage.offlineMode ? "离线模式不支持删除" : "当前目录没有歌曲")
+            return
+        }
+        localPage.selecting = true
+        localPage.selectedList = []
+    }
+
+    function exitSelection() {
+        localPage.selecting = false
+        localPage.selectedList = []
+    }
+
+    function isSelected(path) {
+        var list = localPage.selectedList
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] === path) return true
+        }
+        return false
+    }
+
+    function toggleSelected(path) {
+        var list = localPage.selectedList.slice(0)
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i] === path) {
+                list.splice(i, 1)
+                localPage.selectedList = list
+                return
+            }
+        }
+        list.push(path)
+        localPage.selectedList = list
+    }
+
+    function allAudioSelected() {
+        var audio = localPage.songsInCurrentDir()
+        if (audio.length === 0) return false
+        for (var i = 0; i < audio.length; ++i) {
+            if (!localPage.isSelected(audio[i].path)) return false
+        }
+        return true
+    }
+
+    function toggleSelectAll() {
+        if (localPage.allAudioSelected()) {
+            localPage.selectedList = []
+            return
+        }
+        var audio = localPage.songsInCurrentDir()
+        var out = []
+        for (var i = 0; i < audio.length; ++i) out.push(audio[i].path)
+        localPage.selectedList = out
+    }
+
+    function pruneSelection() {
+        if (localPage.selectedList.length === 0) return
+        var valid = {}
+        for (var i = 0; i < localPage.files.length; ++i) valid[localPage.files[i].path] = true
+        var out = []
+        for (var j = 0; j < localPage.selectedList.length; ++j) {
+            if (valid[localPage.selectedList[j]]) out.push(localPage.selectedList[j])
+        }
+        localPage.selectedList = out
+        if (!localPage.hasAudioInDir()) localPage.exitSelection()
+    }
+
+    function askDelete(paths) {
+        if (!paths || paths.length === 0) return
+        localPage.pendingPaths = paths.slice(0)
+        localPage.selectedName = ""
+        if (paths.length === 1) {
+            for (var i = 0; i < localPage.rows.length; ++i) {
+                if (localPage.rows[i].path === paths[0]) {
+                    localPage.selectedName = localPage.rows[i].name || ""
+                    break
+                }
+            }
+        }
+        deleteConfirm.visible = true
+    }
+
+    function deleteFiles(paths) {
+        if (!paths || paths.length === 0) return
+        ApiClient.localDeleteMany(paths, function(d) {
             if (d && d.code === 200) {
-                console.log("[local] 已删除:", path)
+                var okCount = d.deleted || 0
+                var failCount = d.failed || 0
+                localPage.toastMessage("已删除 " + okCount + " 首" + (failCount > 0 ? "，失败 " + failCount : ""))
+                localPage.exitSelection()
                 localPage.refresh()
+            } else {
+                localPage.toastMessage((d && d.msg) || "删除失败")
             }
         }, function(e) {
-            console.log("[local] 删除失败:", e)
+            localPage.toastMessage("删除失败：" + e)
         })
+    }
+
+    function deleteFile(path) {
+        localPage.deleteFiles([path])
     }
 
     // ── 顶部栏 ──
@@ -253,10 +363,18 @@ Rectangle {
         id: topBar
         title: localPage.currentTitle()
         subtitle: localPage.subtitleText()
-        actionIcon: "refresh"
-        actionVisible: !localPage.loading
+        actionIcon: localPage.selecting ? "" : "refresh"
+        actionText: localPage.selecting ? "完成" : ""
+        actionAccent: localPage.selecting
+        actionVisible: localPage.selecting || (!localPage.loading && localPage.hasAudioInDir())
+        secondaryText: localPage.selecting ? "" : "选择"
+        secondaryVisible: !localPage.selecting && !localPage.offlineMode && localPage.hasAudioInDir()
         onBackClicked: localPage.handleBack()
-        onActionClicked: localPage.refresh()
+        onActionClicked: {
+            if (localPage.selecting) localPage.exitSelection()
+            else localPage.refresh()
+        }
+        onSecondaryClicked: localPage.startSelection()
     }
 
     // ── 空状态 ──
@@ -292,12 +410,95 @@ Rectangle {
         }
     }
 
+    // ── 多选底部操作栏 ──
+    Rectangle {
+        id: selectBar
+        visible: localPage.selecting
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 34
+        color: "#141824"
+        border.width: 0
+        Rectangle { width: parent.width; height: 1; color: Theme.cBorder; anchors.top: parent.top }
+
+        Text {
+            x: 12
+            anchors.verticalCenter: parent.verticalCenter
+            text: localPage.selectedList.length > 0
+                  ? ("已选 " + localPage.selectedList.length + " 首")
+                  : "请选择要删除的歌曲"
+            color: localPage.selectedList.length > 0 ? Theme.cBright : Theme.cOff
+            font.pixelSize: Theme.fsSub
+            font.weight: Font.Medium
+            font.family: Theme.fontFamily
+            font.hintingPreference: Theme.textHinting
+            renderType: Theme.textRender
+        }
+
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+
+            Rectangle {
+                width: 56; height: 24; radius: 12
+                color: allMouse.pressed ? Theme.border : Theme.bgSecondary
+                border.width: 1; border.color: Theme.border
+                Text {
+                    anchors.centerIn: parent
+                    text: localPage.allAudioSelected() ? "取消全选" : "全选"
+                    color: Theme.cText
+                    font.pixelSize: Theme.fsCap
+                    font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
+                    renderType: Theme.textRender
+                }
+                MouseArea {
+                    id: allMouse
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    onClicked: localPage.toggleSelectAll()
+                }
+            }
+
+            Rectangle {
+                width: 60; height: 24; radius: 12
+                opacity: localPage.selectedList.length > 0 ? 1.0 : 0.4
+                color: delMouse.pressed ? Theme.primaryDark : Theme.cRed
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 3
+                    AppIcon { anchors.verticalCenter: parent.verticalCenter; size: 10; name: "trash-2"; color: "#FFFFFF" }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: localPage.selectedList.length > 0 ? ("删除(" + localPage.selectedList.length + ")") : "删除"
+                        color: "#FFFFFF"
+                        font.pixelSize: Theme.fsCap
+                        font.weight: Font.Medium
+                        font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
+                        renderType: Theme.textRender
+                    }
+                }
+                MouseArea {
+                    id: delMouse
+                    anchors.fill: parent
+                    anchors.margins: -3
+                    enabled: localPage.selectedList.length > 0
+                    onClicked: localPage.askDelete(localPage.selectedList)
+                }
+            }
+        }
+    }
+
     // ── 目录 / 文件列表 ──
     ListView {
         id: fileList
         anchors.top: topBar.bottom
         anchors.topMargin: 2
-        anchors.bottom: parent.bottom
+        anchors.bottom: localPage.selecting ? selectBar.top : parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         clip: true
@@ -316,14 +517,17 @@ Rectangle {
             width: fileList.width - 16
             height: 44
             radius: 10
-            color: rowMouse.pressed ? Theme.cSurface2 : "#141824"
-            border.color: Theme.cBorder
+            readonly property bool isAudio: modelData.isFolder !== true
+            readonly property bool checked: isAudio && localPage.selecting && localPage.isSelected(modelData.path)
+            color: checked ? Theme.cRedTint : (rowMouse.pressed ? Theme.cSurface2 : "#141824")
+            border.color: checked ? Theme.cRedLine : Theme.cBorder
             border.width: 1
 
             // 文件夹行
             Item {
                 visible: modelData.isFolder === true
                 anchors.fill: parent
+                opacity: localPage.selecting ? 0.4 : 1.0
 
                 Rectangle {
                     x: 10; y: 8
@@ -374,8 +578,25 @@ Rectangle {
                 visible: modelData.isFolder !== true
                 anchors.fill: parent
 
+                // 多选勾选圈
                 Rectangle {
-                    x: 10; y: 8
+                    visible: localPage.selecting
+                    x: 6; y: 13
+                    width: 18; height: 18; radius: 9
+                    color: rowItem.checked ? Theme.cRed : "transparent"
+                    border.width: 1.5
+                    border.color: rowItem.checked ? Theme.cRed : Theme.cBorderHi
+                    AppIcon {
+                        visible: rowItem.checked
+                        anchors.centerIn: parent
+                        size: 10
+                        name: "check"
+                        color: "#FFFFFF"
+                    }
+                }
+
+                Rectangle {
+                    x: localPage.selecting ? 28 : 10; y: 8
                     width: 28; height: 28; radius: 8
                     color: Theme.cRedTint
                     border.width: 1; border.color: Theme.cRedLine
@@ -385,8 +606,8 @@ Rectangle {
                     }
                 }
                 Text {
-                    x: 48; y: 6
-                    width: parent.width - 48 - 42
+                    x: localPage.selecting ? 62 : 48; y: 6
+                    width: parent.width - x - 42
                     text: modelData.name || ""
                     color: Theme.cText
                     font.pixelSize: Theme.fsBody
@@ -398,11 +619,16 @@ Rectangle {
                     maximumLineCount: 1
                 }
                 Text {
-                    x: 48; y: 23
-                    width: parent.width - 48 - 42
-                    text: (modelData.artist ? modelData.artist + " · " : "")
-                          + (modelData.sizeStr || "") + " · " + localPage.extLabel(modelData)
-                          + (modelData.lrc === true ? " · 歌词" : "")
+                    x: localPage.selecting ? 62 : 48; y: 23
+                    width: parent.width - x - 42
+                    text: {
+                        var ext = localPage.extLabel(modelData)
+                        var lv = Fmt.levelShort(modelData.level)
+                        return (modelData.artist ? modelData.artist + " · " : "")
+                               + (modelData.sizeStr || "") + " · " + ext
+                               + (lv !== "" && lv !== ext ? " · " + lv : "")
+                               + (modelData.lrc === true ? " · 歌词" : "")
+                    }
                     color: Theme.cOff
                     font.pixelSize: Theme.fsCap
                     font.family: Theme.fontFamily
@@ -412,7 +638,7 @@ Rectangle {
                     maximumLineCount: 1
                 }
                 Rectangle {
-                    visible: !localPage.offlineMode
+                    visible: !localPage.offlineMode && !localPage.selecting
                     anchors.right: parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
@@ -433,7 +659,9 @@ Rectangle {
                 // 删除按钮位于上层，需避免整行点击误触发
                 onClicked: {
                     if (modelData.isFolder === true) {
-                        localPage.enterFolder(modelData.path)
+                        if (!localPage.selecting) localPage.enterFolder(modelData.path)
+                    } else if (localPage.selecting) {
+                        localPage.toggleSelected(modelData.path)
                     } else {
                         localPage.playLocal(modelData, localPage.songsInCurrentDir())
                     }
@@ -441,15 +669,14 @@ Rectangle {
             }
             // 删除按钮的点击区域置于整行之上
             MouseArea {
-                visible: modelData.isFolder !== true && !localPage.offlineMode
+                visible: modelData.isFolder !== true && !localPage.offlineMode && !localPage.selecting
                 anchors.right: parent.right
                 anchors.rightMargin: 2
                 anchors.verticalCenter: parent.verticalCenter
                 width: 38; height: 40
                 onClicked: {
-                    localPage.selectedPath = modelData.path
                     localPage.selectedName = modelData.name || ""
-                    deleteConfirm.visible = true
+                    localPage.askDelete([modelData.path])
                 }
             }
         }
@@ -489,7 +716,9 @@ Rectangle {
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    text: "删除本地歌曲"
+                    text: localPage.pendingPaths.length > 1
+                          ? ("删除 " + localPage.pendingPaths.length + " 首歌曲")
+                          : "删除本地歌曲"
                     color: Theme.cBright
                     font.pixelSize: Theme.fsHead
                     font.weight: Font.DemiBold
@@ -500,16 +729,19 @@ Rectangle {
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
-                    text: localPage.selectedName !== ""
-                          ? "将从设备中移除「" + localPage.selectedName + "」"
-                          : "将从设备中移除此歌曲文件，无法恢复"
+                    text: localPage.pendingPaths.length > 1
+                          ? "将从设备中移除 " + localPage.pendingPaths.length + " 首歌曲及其歌词，无法恢复"
+                          : (localPage.selectedName !== ""
+                             ? "将从设备中移除「" + localPage.selectedName + "」"
+                             : "将从设备中移除此歌曲文件，无法恢复")
                     color: Theme.cSub
                     font.pixelSize: Theme.fsSub
                     font.family: Theme.fontFamily
                     font.hintingPreference: Theme.textHinting
                     renderType: Theme.textRender
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
                     elide: Text.ElideRight
-                    maximumLineCount: 1
                 }
 
                 Row {
@@ -555,7 +787,7 @@ Rectangle {
                             anchors.fill: parent
                             onClicked: {
                                 deleteConfirm.visible = false
-                                localPage.deleteFile(localPage.selectedPath)
+                                localPage.deleteFiles(localPage.pendingPaths)
                             }
                         }
                     }

@@ -6,6 +6,7 @@
 // v2.0.0 起不再有外部 Go server 进程：接口请求、登录、下载、缓存全部在插件进程内完成。
 
 #include "app/NeteaseApi.h"
+#include "app/SystemPlayerHook.h"
 #include "player/NeteasePlayer.h"
 
 #include <QDebug>
@@ -50,6 +51,12 @@ void destroy_plugin() {
     delete s_api;
     s_api = nullptr;
     s_engine = nullptr;
+}
+
+// PenMods 在 attach_engine 之后注入 Hook API：接管系统播放页的切歌行为
+void init_plugin_with_hook_api(void *hook_api) {
+    qInfo() << "[NeteasePlugin] init_plugin_with_hook_api: installing system player hooks";
+    neteaseInstallSystemPlayerHook(hook_api);
 }
 
 } // extern "C"

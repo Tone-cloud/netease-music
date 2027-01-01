@@ -9,6 +9,8 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QVector>
+#include <algorithm>
 
 namespace netease {
 namespace local {
@@ -50,6 +52,14 @@ QJsonObject readSidecarMeta(const QFileInfo &audio) {
     return doc.isObject() ? doc.object() : QJsonObject();
 }
 
+QString levelFromMeta(const QJsonObject &meta, const QString &audioPath) {
+    const QString lv = meta.value(QStringLiteral("level")).toString().trimmed();
+    if (!lv.isEmpty()) return lv;
+    if (audioPath.endsWith(QStringLiteral(".flac"), Qt::CaseInsensitive))
+        return QStringLiteral("lossless");
+    return QString();
+}
+
 } // namespace
 
 QString sanitizeFilename(const QString &name) {
@@ -74,12 +84,13 @@ QString readSongId(const QString &audioPath) {
 }
 
 bool writeSongMetadata(qint64 id, const QString &name, const QString &artist,
-                       const QString &audioPath, int trackIndex) {
+                       const QString &audioPath, int trackIndex, const QString &level) {
     QJsonObject meta;
     meta.insert(QStringLiteral("id"), QString::number(id));
     meta.insert(QStringLiteral("name"), name);
     meta.insert(QStringLiteral("artist"), artist);
     meta.insert(QStringLiteral("index"), trackIndex);
+    if (!level.isEmpty()) meta.insert(QStringLiteral("level"), level);
     const QFileInfo fi(audioPath);
     const QString metaPath = fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName()
                              + QStringLiteral(".json");
@@ -87,6 +98,51 @@ bool writeSongMetadata(qint64 id, const QString &name, const QString &artist,
     if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(meta).toJson(QJsonDocument::Compact));
     return f.commit();
+}
+
+QString readSongLevel(const QString &audioPath) {
+    const QFileInfo fi(audioPath);
+    return levelFromMeta(readSidecarMeta(fi), audioPath);
+}
+
+QStringList downloadedAudioPathsOrdered() {
+    struct Entry {
+        QString folder;
+        int index = 0;
+        QString name;
+        QString path;
+    };
+    QVector<Entry> entries;
+    const QString root = netease::musicDir();
+    QDir rootDir(root);
+    QDirIterator it(root, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next();
+        const QFileInfo fi = it.fileInfo();
+        if (!fi.isFile() || isUnderCache(fi.absoluteFilePath())) continue;
+        if (!isAudioExt(extWithDot(fi.fileName()), false)) continue;
+        QJsonObject meta = readSidecarMeta(fi);
+        Entry e;
+        e.path = fi.absoluteFilePath();
+        QString folder = rootDir.relativeFilePath(fi.absolutePath());
+        if (folder == QLatin1String(".")) folder.clear();
+        e.folder = folder;
+        e.index = meta.value(QStringLiteral("index")).toInt();
+        e.name = meta.value(QStringLiteral("name")).toString();
+        if (e.name.isEmpty()) e.name = fi.completeBaseName();
+        entries.append(e);
+    }
+    std::sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
+        if (a.folder != b.folder) return a.folder < b.folder;
+        const int ia = a.index > 0 ? a.index : 1000000;
+        const int ib = b.index > 0 ? b.index : 1000000;
+        if (ia != ib) return ia < ib;
+        return a.name.localeAwareCompare(b.name) < 0;
+    });
+    QStringList out;
+    out.reserve(entries.size());
+    for (const Entry &e : entries) out.append(e.path);
+    return out;
 }
 
 QJsonObject downloadsList() {
@@ -116,6 +172,8 @@ QJsonObject downloadsList() {
                  QString::number(fi.size() / 1024.0 / 1024.0, 'f', 1) + QStringLiteral("MB"));
         o.insert(QStringLiteral("lrc"), !lrcOk.isEmpty());
         o.insert(QStringLiteral("lrcPath"), lrcOk);
+        o.insert(QStringLiteral("level"), levelFromMeta(meta, fi.fileName()));
+        o.insert(QStringLiteral("index"), meta.value(QStringLiteral("index")).toInt());
         list.append(o);
     }
     QJsonObject out;
@@ -161,6 +219,7 @@ QJsonObject localList() {
         o.insert(QStringLiteral("artist"), artist);
         o.insert(QStringLiteral("index"), index);
         o.insert(QStringLiteral("folder"), folder);
+        o.insert(QStringLiteral("level"), levelFromMeta(meta, path));
         list.append(o);
     }
     QJsonObject out;
@@ -177,18 +236,51 @@ QJsonObject localDelete(const QString &path) {
         out.insert(QStringLiteral("msg"), QStringLiteral("缺少 path"));
         return out;
     }
-    if (!path.startsWith(netease::localMusicRoot())) {
+    const QString cleanRoot = QDir::cleanPath(netease::localMusicRoot());
+    const QString cleanPath = QDir::cleanPath(path);
+    if (!cleanPath.startsWith(cleanRoot + QLatin1Char('/'))) {
         out.insert(QStringLiteral("code"), 500);
         out.insert(QStringLiteral("msg"), QStringLiteral("路径不合法"));
         return out;
     }
-    if (!QFile::remove(path)) {
+    const QFileInfo fi(cleanPath);
+    if (!fi.isFile() || !isAudioExt(extWithDot(cleanPath), true)) {
+        out.insert(QStringLiteral("code"), 500);
+        out.insert(QStringLiteral("msg"), QStringLiteral("只能删除音频文件"));
+        return out;
+    }
+    if (!QFile::remove(cleanPath)) {
         out.insert(QStringLiteral("code"), 500);
         out.insert(QStringLiteral("msg"), QStringLiteral("删除失败"));
         return out;
     }
+    // 同步清理同目录同名的歌词与侧车元数据，避免留下孤立文件
+    const QString base = fi.absolutePath() + QLatin1Char('/') + fi.completeBaseName();
+    QFile::remove(base + QStringLiteral(".lrc"));
+    QFile::remove(base + QStringLiteral(".json"));
     out.insert(QStringLiteral("code"), 200);
     out.insert(QStringLiteral("msg"), QStringLiteral("已删除"));
+    return out;
+}
+
+QJsonObject localDeleteMany(const QStringList &paths) {
+    QJsonObject out;
+    if (paths.isEmpty()) {
+        out.insert(QStringLiteral("code"), 500);
+        out.insert(QStringLiteral("msg"), QStringLiteral("未选择歌曲"));
+        return out;
+    }
+    int deleted = 0;
+    int failed = 0;
+    for (const QString &p : paths) {
+        const QJsonObject r = localDelete(p);
+        if (r.value(QStringLiteral("code")).toInt() == 200) ++deleted;
+        else ++failed;
+    }
+    out.insert(QStringLiteral("code"), 200);
+    out.insert(QStringLiteral("deleted"), deleted);
+    out.insert(QStringLiteral("failed"), failed);
+    out.insert(QStringLiteral("msg"), QStringLiteral("已删除 %1 首").arg(deleted));
     return out;
 }
 

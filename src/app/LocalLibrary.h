@@ -15,7 +15,15 @@ QString sanitizeFilename(const QString &name);
 QString readSongId(const QString &audioPath);
 
 bool writeSongMetadata(qint64 id, const QString &name, const QString &artist,
-                       const QString &audioPath, int trackIndex);
+                       const QString &audioPath, int trackIndex,
+                       const QString &level = QString());
+
+// 读取侧车里的音质（缺失时按扩展名推断：.flac → lossless，其余返回空）
+QString readSongLevel(const QString &audioPath);
+
+// 按「文件夹 + 歌单内序号 + 曲名」排序的已下载音频绝对路径（排除 cache），
+// 供系统播放页接管切歌时使用。
+QStringList downloadedAudioPathsOrdered();
 
 // /downloads：只列 /userdisk/Music/netease（不含 cache）
 QJsonObject downloadsList();
@@ -24,6 +32,7 @@ QJsonObject downloadsList();
 QJsonObject localList();
 
 QJsonObject localDelete(const QString &path);
+QJsonObject localDeleteMany(const QStringList &paths);
 QJsonObject localLyric(const QString &pathOrId);
 
 QString findDownloadedLrcById(const QString &id);

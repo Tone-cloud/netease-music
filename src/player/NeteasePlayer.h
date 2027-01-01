@@ -40,6 +40,9 @@ public:
     explicit NeteasePlayer(QObject *parent = nullptr);
     ~NeteasePlayer() override;
 
+    // 当前进程内的播放器实例（供系统播放页切歌接管调用）
+    static NeteasePlayer *instance();
+
     QString source() const { return m_source; }
     QString errorString() const { return m_errorString; }
 
@@ -81,4 +84,5 @@ private:
 
     QString m_source;
     QString m_errorString;
+    static NeteasePlayer *s_instance;
 };

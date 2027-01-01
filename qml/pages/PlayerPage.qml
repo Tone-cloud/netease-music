@@ -20,6 +20,8 @@ Rectangle {
     signal likeClicked()
     signal repeatToggled()
     signal downloadRequested(var song, bool withLyrics)
+    signal upgradeRequested(var song)
+    signal downloadPauseToggled()
     signal queueClicked()
 
     property var currentSong: null
@@ -39,11 +41,15 @@ Rectangle {
     property int downloadTick: 0
     property bool downloadBusy: false
     property real downloadProgress: 0
+    property real downloadSpeed: 0
+    property bool downloadPaused: false
+    property string downloadedLevel: ""
     property var pathResolver: null
 
     readonly property bool playing: playState === "playing"
     readonly property bool hasSong: currentSong !== null && currentSong !== undefined
     readonly property bool cached: computeCached()
+    readonly property string levelShort: cached ? Fmt.levelShort(downloadedLevel) : ""
     readonly property bool showSq: hasSong && (currentSong.sq === true || currentSong.hq === true)
     readonly property string songTitle: hasSong ? (currentSong.name || "未知歌曲") : "还未开始播放"
     readonly property string songArtistLine: {
@@ -292,7 +298,7 @@ Rectangle {
                 }
             }
 
-            // 下载 / 已下载 / 下载中（图标 + 文案胶囊）
+            // 下载 / 已下载（显示音质）/ 下载中（实时网速 + 暂停）
             Rectangle {
                 visible: playerPage.hasSong
                 anchors.verticalCenter: parent.verticalCenter
@@ -310,15 +316,23 @@ Rectangle {
                     AppIcon {
                         anchors.verticalCenter: parent.verticalCenter
                         size: 9
-                        name: playerPage.downloadBusy ? "loader-circle" : (playerPage.cached ? "download-check" : "download")
+                        name: playerPage.downloadBusy
+                              ? (playerPage.downloadPaused ? "play" : "pause")
+                              : (playerPage.cached ? "download-check" : "download")
                         color: playerPage.downloadBusy ? Theme.cRedSoft
                                : (playerPage.cached ? Theme.cGreen : Theme.cRedSoft)
+                        filled: playerPage.downloadBusy
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: playerPage.downloadBusy
-                              ? ("下载中 " + Math.round(Math.max(0, Math.min(1, playerPage.downloadProgress)) * 100) + "%")
-                              : (playerPage.cached ? "已下载" : "下载")
+                              ? ((playerPage.downloadPaused ? "已暂停 " : "下载中 ")
+                                 + Math.round(Math.max(0, Math.min(1, playerPage.downloadProgress)) * 100) + "%"
+                                 + (!playerPage.downloadPaused && playerPage.downloadSpeed > 0
+                                    ? " · " + Fmt.speed(playerPage.downloadSpeed) : ""))
+                              : (playerPage.cached
+                                 ? ("已下载" + (playerPage.levelShort !== "" ? " · " + playerPage.levelShort : ""))
+                                 : "下载")
                         color: playerPage.downloadBusy ? Theme.cRedSoft
                                : (playerPage.cached ? Theme.cGreen : Theme.cRedSoft)
                         font.pixelSize: Theme.fsCap
@@ -330,8 +344,12 @@ Rectangle {
                 MouseArea {
                     anchors.fill: parent
                     anchors.margins: -5
-                    enabled: !playerPage.cached && !playerPage.downloadBusy
-                    onClicked: if (playerPage.currentSong) playerPage.downloadRequested(playerPage.currentSong, true)
+                    onClicked: {
+                        if (!playerPage.currentSong) return
+                        if (playerPage.downloadBusy) playerPage.downloadPauseToggled()
+                        else if (playerPage.cached) playerPage.upgradeRequested(playerPage.currentSong)
+                        else playerPage.downloadRequested(playerPage.currentSong, true)
+                    }
                 }
             }
         }

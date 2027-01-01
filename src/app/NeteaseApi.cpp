@@ -225,6 +225,15 @@ void NeteaseApi::recommend(const QJSValue &onSuccess, const QJSValue &onError) {
     postJson(QStringLiteral("/weapi/v1/discovery/recommend/resource"), body, onSuccess, onError);
 }
 
+void NeteaseApi::recommendMore(int offset, const QJSValue &onSuccess, const QJSValue &onError) {
+    if (offset < 0) offset = 0;
+    QJsonObject body;
+    body.insert(QStringLiteral("limit"), 12);
+    body.insert(QStringLiteral("offset"), offset);
+    body.insert(QStringLiteral("total"), true);
+    postJson(QStringLiteral("/weapi/personalized/playlist"), body, onSuccess, onError);
+}
+
 void NeteaseApi::dailyRecommend(const QJSValue &onSuccess, const QJSValue &onError) {
     QJsonObject body;
     body.insert(QStringLiteral("limit"), 30);
@@ -675,11 +684,16 @@ void NeteaseApi::batchStart(const QJSValue &songs, const QString &level,
         deliverFailure(onSuccess, onError, QStringLiteral("歌曲列表为空"));
         return;
     }
-    m_downloads->startBatch(tasks);
+    const int session = m_downloads->startBatch(tasks);
+    if (session <= 0) {
+        deliverFailure(onSuccess, onError, QStringLiteral("无法启动批量下载"));
+        return;
+    }
     QJsonObject o;
     o.insert(QStringLiteral("code"), 200);
     o.insert(QStringLiteral("msg"), QStringLiteral("已开始批量下载"));
     o.insert(QStringLiteral("total"), tasks.size());
+    o.insert(QStringLiteral("session"), session);
     o.insert(QStringLiteral("level"), level.isEmpty() ? QStringLiteral("standard") : level);
     deliver(onSuccess, o);
 }
@@ -703,6 +717,24 @@ void NeteaseApi::transferStatus(const QJSValue &onSuccess, const QJSValue &onErr
     deliver(onSuccess, m_downloads->transferStatusJson());
 }
 
+void NeteaseApi::pauseDownload(const QJSValue &onSuccess, const QJSValue &onError) {
+    Q_UNUSED(onError);
+    m_downloads->pauseTransfer();
+    QJsonObject o;
+    o.insert(QStringLiteral("code"), 200);
+    o.insert(QStringLiteral("msg"), QStringLiteral("已暂停"));
+    deliver(onSuccess, o);
+}
+
+void NeteaseApi::resumeDownload(const QJSValue &onSuccess, const QJSValue &onError) {
+    Q_UNUSED(onError);
+    m_downloads->resumeTransfer();
+    QJsonObject o;
+    o.insert(QStringLiteral("code"), 200);
+    o.insert(QStringLiteral("msg"), QStringLiteral("继续下载"));
+    deliver(onSuccess, o);
+}
+
 void NeteaseApi::localList(const QJSValue &onSuccess, const QJSValue &onError) {
     Q_UNUSED(onError);
     deliver(onSuccess, netease::local::localList());
@@ -712,6 +744,23 @@ void NeteaseApi::localDelete(const QString &path, const QJSValue &onSuccess,
                              const QJSValue &onError) {
     Q_UNUSED(onError);
     deliver(onSuccess, netease::local::localDelete(path));
+}
+
+void NeteaseApi::localDeleteMany(const QJSValue &paths, const QJSValue &onSuccess,
+                                 const QJSValue &onError) {
+    Q_UNUSED(onError);
+    QStringList list;
+    if (paths.isArray()) {
+        const int n = paths.property(QStringLiteral("length")).toInt();
+        for (int i = 0; i < n; ++i) {
+            const QJSValue item = paths.property(static_cast<quint32>(i));
+            if (item.isString()) list.append(item.toString());
+            else if (item.isObject()) list.append(item.property(QStringLiteral("path")).toString());
+        }
+    } else if (paths.isString()) {
+        list.append(paths.toString());
+    }
+    deliver(onSuccess, netease::local::localDeleteMany(list));
 }
 
 // ───────────────────────── 搜索历史 ─────────────────────────

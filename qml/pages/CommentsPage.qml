@@ -55,7 +55,7 @@ Rectangle {
 
     Timer {
         id: imageResumeTimer
-        interval: 130
+        interval: 120
         onTriggered: page.imagesActive = true
     }
 
@@ -344,15 +344,22 @@ Rectangle {
         clip: true
         model: page.viewModel
         spacing: 0
-        cacheBuffer: 140
+        // 与 Bili 评论区保持一致：cacheBuffer 360 / 前 120 / 后 240，滚动时暂停头像加载
+        cacheBuffer: 360
         displayMarginBeginning: 120
         displayMarginEnd: 240
         boundsBehavior: Flickable.StopAtBounds
 
         onMovementStarted: page.deferImages()
         onFlickStarted: page.deferImages()
-        onMovementEnded: page.resumeImagesSoon()
-        onFlickEnded: page.resumeImagesSoon()
+        onMovementEnded: {
+            page.resumeImagesSoon()
+            if (contentY + height >= contentHeight - 18) page.loadMore()
+        }
+        onFlickEnded: {
+            page.resumeImagesSoon()
+            if (contentY + height >= contentHeight - 18) page.loadMore()
+        }
 
         delegate: Item {
             id: row

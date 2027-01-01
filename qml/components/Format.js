@@ -82,3 +82,79 @@ function escapeHtml(s) {
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
 }
+
+// ── 音质档位 ──
+var LEVELS = ["standard", "higher", "exhigh", "lossless", "hires", "jyeffect", "sky", "jymaster"]
+
+function normalizeLevel(level) {
+    var l = String(level || "").trim().toLowerCase()
+    if (LEVELS.indexOf(l) >= 0) return l
+    if (l === "flac" || l === "sq") return "lossless"
+    if (l === "hi-res" || l === "hi_res") return "hires"
+    if (l === "master") return "jyeffect"
+    return "standard"
+}
+
+function isLosslessLevel(level) {
+    var l = normalizeLevel(level)
+    return l === "lossless" || l === "hires" || l === "jyeffect" || l === "sky" || l === "jymaster"
+}
+
+function levelRank(level) {
+    switch (normalizeLevel(level)) {
+    case "standard": return 1
+    case "higher": return 2
+    case "exhigh": return 3
+    case "lossless": return 4
+    case "hires": return 5
+    case "jyeffect": return 6
+    case "sky": return 6
+    case "jymaster": return 7
+    }
+    return 0
+}
+
+function levelLabel(level) {
+    switch (String(level || "")) {
+    case "higher": return "较高 192k"
+    case "exhigh": return "极高 320k"
+    case "lossless": return "无损 FLAC"
+    case "hires": return "Hi-Res"
+    case "jyeffect": return "超清母带"
+    case "sky": return "沉浸声"
+    case "jymaster": return "超清母带"
+    case "standard": return "标准 128k"
+    }
+    return "标准 128k"
+}
+
+// 列表徽标用短标签；未知音质返回空串
+function levelShort(level) {
+    switch (String(level || "")) {
+    case "standard": return "128K"
+    case "higher": return "192K"
+    case "exhigh": return "320K"
+    case "lossless": return "FLAC"
+    case "hires": return "Hi-Res"
+    case "jyeffect": return "母带"
+    case "sky": return "沉浸声"
+    case "jymaster": return "大师"
+    }
+    return ""
+}
+
+// 实时网速：bytes/s → "1.2 MB/s" / "328 KB/s"
+function speed(bytes) {
+    var v = Number(bytes || 0)
+    if (!(v > 0)) return ""
+    if (v >= 1048576) return (v / 1048576).toFixed(1) + " MB/s"
+    if (v >= 1024) return Math.round(v / 1024) + " KB/s"
+    return Math.round(v) + " B/s"
+}
+
+// 歌词元数据行（作词 / 作曲 / 编曲 / 制作人等）不进入歌词滚动展示
+var LYRIC_META_RE = /^\s*(作词|作曲|编曲|作词人|作曲人|词|曲|编|制作人|producer|lyricist|composer|arranger|op|sp|混音|母带|录音|和声|吉他|贝斯|鼓|弦乐|出品|发行|监制|统筹|策划|营销|音乐出品|录音师|混音师|母带工程师|人声|配唱|弦乐编写|制作统筹|词曲|音乐制作|编曲制作|特别鸣谢)\s*[:：]/i
+
+function isLyricMeta(text) {
+    return LYRIC_META_RE.test(String(text || ""))
+}

@@ -2,6 +2,7 @@ import QtQuick 2.12
 import NeteasePlayer 1.0
 import "pages" as Pages
 import "components"
+import "components/Format.js" as Fmt
 
 Rectangle {
     id: root
@@ -44,8 +45,13 @@ Rectangle {
     property var downloadedIds: []
     property var downloadedPaths: ({})
     property var downloadedPathsByName: ({})
+    property var downloadedLevels: ({})           // songId -> level
+    property var downloadedLevelsByPath: ({})     // path -> level
+    property var downloadedFiles: []              // 已下载文件完整条目（id/name/artist/path/level）
     property bool transferBusy: false
     property real transferProgress: 0
+    property real transferSpeed: 0
+    property bool transferPaused: false
     property string transferLabel: ""
     property string transferFileName: ""
     property bool localDownloading: false
@@ -229,6 +235,7 @@ Rectangle {
                     onOpenDaily: root.navigateTo("playlist", { id: "daily" })
                     onOpenPersonalFM: root.openPersonalFM()
                     onOpenPlayer: root.navigateTo("player")
+                    onToastRequested: function(msg) { root.showToast(msg) }
                 }
             }
         }
@@ -267,6 +274,8 @@ Rectangle {
                     currentSongId: root.currentSong ? String(root.currentSong.id) : ""
                     playing: root.playState === "playing"
                     downloadedIds: root.downloadedIds
+                    downloadedLevels: root.downloadedLevels
+                    pathResolver: root.localPathForSong
                     downloadTick: root.downloadTick
                     onBackClicked: root.goBack()
                     onPlaySong: function(song, contextSongs) { root.playSong(song, contextSongs) }
@@ -320,6 +329,13 @@ Rectangle {
                     downloadBusy: root.localDownloading && root.currentSong
                                   && root.transferFileName === (root.currentSong.name || "")
                     downloadProgress: root.transferProgress
+                    downloadSpeed: root.transferSpeed
+                    downloadPaused: root.transferPaused
+                    downloadedLevel: {
+                        root.downloadTick
+                        if (!root.currentSong) return ""
+                        return root.songLevel(root.currentSong)
+                    }
                     pathResolver: root.localPathForSong
                     onBackClicked: root.goBack()
                     onPrevClicked: root.playPrev(false)
@@ -332,6 +348,8 @@ Rectangle {
                         root.showToast(root.repeatAll ? "列表循环" : "顺序播放")
                     }
                     onDownloadRequested: function(song, withLyrics) { root.requestSongDownload(song, withLyrics) }
+                    onUpgradeRequested: function(song) { root.requestSongDownload(song, true, true) }
+                    onDownloadPauseToggled: root.togglePauseDownload()
                     onQueueClicked: root.queueVisible = true
                 }
             }
@@ -399,6 +417,7 @@ Rectangle {
                     offlineMode: root.offlineMode
                     onBackClicked: root.goBack()
                     onPlayLocal: function(file, contextSongs) { root.playLocal(file, contextSongs) }
+                    onToastMessage: function(msg) { root.showToast(msg) }
                     onLoaded: function(item) { }
                 }
             }
@@ -437,6 +456,9 @@ Rectangle {
         visible: root.queueVisible
         playlist: root.playlist
         currentIndex: root.currentIndex
+        downloadedIds: root.downloadedIds
+        downloadedLevels: root.downloadedLevels
+        pathResolver: root.localPathForSong
         onCloseClicked: root.queueVisible = false
         onIndexClicked: function(index) {
             root.queueVisible = false
@@ -479,21 +501,61 @@ Rectangle {
                 var ids = []
                 var paths = ({})
                 var pathsByName = ({})
+                var levels = ({})
+                var levelsByPath = ({})
+                var files = []
                 for (var i = 0; i < d.files.length; i++) {
-                    if (d.files[i].name && d.files[i].path) {
-                        pathsByName[String(d.files[i].name).trim().toLowerCase()] = d.files[i].path
+                    var f = d.files[i]
+                    if (!f || !f.path) continue
+                    var lv = Fmt.normalizeLevel(f.level || "")
+                    if (!f.level) lv = ""
+                    files.push({
+                        id: f.id !== undefined && f.id !== null ? String(f.id) : "",
+                        name: f.name || "",
+                        artist: f.artist || "",
+                        path: f.path,
+                        lrcPath: f.lrcPath || "",
+                        hasLrc: !!f.lrc,
+                        level: lv,
+                        index: f.index || 0
+                    })
+                    if (f.name) {
+                        pathsByName[String(f.name).trim().toLowerCase()] = f.path
                     }
-                    if (d.files[i].id) {
-                        ids.push(d.files[i].id)
-                        paths[String(d.files[i].id)] = d.files[i].path
+                    if (f.id !== undefined && f.id !== null && String(f.id) !== "") {
+                        var sid = String(f.id)
+                        ids.push(f.id)
+                        paths[sid] = f.path
+                        if (lv !== "") levels[sid] = lv
                     }
+                    if (lv !== "") levelsByPath[f.path] = lv
                 }
+                files.sort(function(a, b) {
+                    if (a.index > 0 && b.index > 0 && a.index !== b.index) return a.index - b.index
+                    if (a.index > 0 && b.index <= 0) return -1
+                    if (b.index > 0 && a.index <= 0) return 1
+                    return String(a.name).localeCompare(String(b.name))
+                })
                 root.downloadedIds = ids
                 root.downloadedPaths = paths
                 root.downloadedPathsByName = pathsByName
+                root.downloadedLevels = levels
+                root.downloadedLevelsByPath = levelsByPath
+                root.downloadedFiles = files
                 root.downloadTick += 1
             }
         }, function(e) { console.log("[download] 加载已下载列表失败:", e) })
+    }
+
+    // 统一查询：某首歌已下载的音质（song.level 优先，其次已下载映射）
+    function songLevel(song) {
+        if (!song) return ""
+        if (song.level && song.level !== "") return Fmt.normalizeLevel(song.level)
+        var id = String(song.id !== undefined && song.id !== null ? song.id : "")
+        if (id !== "" && root.downloadedLevels[id]) return root.downloadedLevels[id]
+        var p = localPathForSong(song)
+        if (p !== "" && root.downloadedLevelsByPath[p]) return root.downloadedLevelsByPath[p]
+        return ""
     }
 
     function checkLogin() {
@@ -814,6 +876,36 @@ Rectangle {
     function handleSourceChanged() {
         root.playState = "playing"
         root.playStatus = "正在播放"
+        // 系统播放页（或插件内）切换歌曲后，按实际播放路径同步当前歌曲与队列下标
+        var src = String(player.source || "")
+        if (src === "") return
+        var norm = src.replace(/\\/g, "/")
+        var i
+        for (i = 0; i < root.playlist.length; ++i) {
+            var p = root.ensureSongPath(root.playlist[i])
+            if (p !== "" && String(p).replace(/\\/g, "/") === norm) {
+                if (root.currentIndex !== i || root.currentSong !== root.playlist[i]) {
+                    root.currentIndex = i
+                    root.currentSong = root.playlist[i]
+                }
+                return
+            }
+        }
+        // 不在当前队列（例如退出重进后系统播放页切歌）：从已下载列表反查
+        for (i = 0; i < root.downloadedFiles.length; ++i) {
+            var f = root.downloadedFiles[i]
+            if (f && f.path && String(f.path).replace(/\\/g, "/") === norm) {
+                var song = {
+                    id: f.id, name: f.name, artist: f.artist, album: "", cover: "",
+                    localPath: f.path, localLrcPath: f.lrcPath || "", hasLrc: f.hasLrc,
+                    downloaded: true, level: f.level || "", isLocal: false
+                }
+                root.playlist = [song]
+                root.currentIndex = 0
+                root.currentSong = song
+                return
+            }
+        }
     }
 
     function handlePlayerError(msg) {
@@ -935,6 +1027,8 @@ Rectangle {
             if (!m) continue
             var text = m[4].trim()
             if (text.length === 0) continue
+            // 过滤“作词 / 作曲 / 编曲”等制作信息行，播放页不展示
+            if (Fmt.isLyricMeta(text)) continue
             var ms = 0
             if (m[3]) {
                 ms = parseInt(m[3], 10)
@@ -972,19 +1066,17 @@ Rectangle {
     }
 
     // ── 下载 ──
-    property string qualityMode: ""          // "" | "batch" | "song"
+    property string qualityMode: ""          // "" | "batch" | "song" | "upgrade"
     property var pendingDownloadSong: null
     property bool pendingDownloadLyrics: true
     property string lastDownloadQuality: "standard"
 
     function qualityLabel(level) {
-        if (level === "exhigh") return "极高 320k"
-        if (level === "higher") return "较高 192k"
-        return "标准 128k"
+        return Fmt.levelLabel(level)
     }
 
     function normalizeQuality(level) {
-        return (level === "higher" || level === "exhigh") ? level : "standard"
+        return Fmt.normalizeLevel(level)
     }
 
     function requestBatchDownload() {
@@ -993,36 +1085,54 @@ Rectangle {
         pendingDownloadSong = null
         qualitySheet.title = "选择下载音质"
         qualitySheet.subtitle = playlistLoader.item.playlistName || ""
+        qualitySheet.upgradeMode = false
+        qualitySheet.fromLevel = ""
         qualitySheet.open(lastDownloadQuality)
     }
 
-    function requestSongDownload(song, withLyrics) {
+    function requestSongDownload(song, withLyrics, upgrade) {
         if (!song) return
         if (root.isLocalSong(song)) {
             root.showToast("本地歌曲无需下载")
             return
         }
-        qualityMode = "song"
+        var fromLevel = root.songLevel(song)
+        var isUpgrade = upgrade === true
+        if (isUpgrade) {
+            if (root.ensureSongPath(song) === "") {
+                root.showToast("请先下载歌曲")
+                return
+            }
+            if (fromLevel === "") fromLevel = "standard"
+            if (Fmt.levelRank(fromLevel) >= 7) {
+                root.showToast("已是最高音质")
+                return
+            }
+        }
+        qualityMode = isUpgrade ? "upgrade" : "song"
         pendingDownloadSong = song
         pendingDownloadLyrics = withLyrics !== false
-        qualitySheet.title = "选择下载音质"
+        qualitySheet.title = isUpgrade ? "升级音质" : "选择下载音质"
         qualitySheet.subtitle = song.name || ""
-        qualitySheet.open(lastDownloadQuality)
+        qualitySheet.upgradeMode = isUpgrade
+        qualitySheet.fromLevel = isUpgrade ? fromLevel : ""
+        qualitySheet.open(isUpgrade ? fromLevel : lastDownloadQuality)
     }
 
     function onQualitySelected(level) {
         var q = root.normalizeQuality(level)
-        root.lastDownloadQuality = q
-        if (qualitySheet.visible) qualitySheet.close()
         var mode = root.qualityMode
+        if (mode !== "upgrade") root.lastDownloadQuality = q
+        if (qualitySheet.visible) qualitySheet.close()
+        qualitySheet.upgradeMode = false
         root.qualityMode = ""
         if (mode === "batch") {
             if (playlistLoader.item && typeof playlistLoader.item.startBatchDownload === "function")
                 playlistLoader.item.startBatchDownload(q)
-        } else if (mode === "song") {
+        } else if (mode === "song" || mode === "upgrade") {
             var song = root.pendingDownloadSong
             root.pendingDownloadSong = null
-            root.downloadSong(song, root.pendingDownloadLyrics, q)
+            root.downloadSong(song, mode === "upgrade" ? true : root.pendingDownloadLyrics, q)
         }
     }
 
@@ -1033,64 +1143,136 @@ Rectangle {
             return
         }
         var q = root.normalizeQuality(quality)
+        var upgrading = root.ensureSongPath(song) !== ""
         root.lastDownloadQuality = q
         transferBusy = true
         transferProgress = 0
-        transferLabel = "下载"
+        transferSpeed = 0
+        transferPaused = false
+        transferLabel = upgrading ? "升级音质" : "下载"
         transferFileName = song.name || ""
         localDownloading = true
         transferStatusTimer.restart()
         ApiClient.download(song.id, song.name, song.artist, true, q, function(d) {
-            transferBusy = false
-            transferProgress = 1
-            transferLabel = "下载完成"
-            localDownloading = false
+            root.transferBusy = false
+            root.transferProgress = 1
+            root.transferSpeed = 0
+            root.transferPaused = false
+            root.localDownloading = false
             var ok = d && d.code === 200
             var lrcPath = d && d.lrcPath ? d.lrcPath : ""
             if (!lrcPath && d && d.path) lrcPath = d.path.replace(/\.[^.]+$/i, ".lrc")
-            if (song) {
-                song.downloaded = ok
-                song.localPath = d && d.path ? d.path : ""
-                song.localLrcPath = ok ? lrcPath : ""
+            var newLevel = d && d.level ? Fmt.normalizeLevel(d.level) : q
+            var newPath = ok && d && d.path ? d.path : (song.localPath || "")
+            var wasUpgraded = ok && d && d.upgraded === true
+            var wasExisted = ok && d && d.existed === true
+            if (song && ok) {
+                var oldPath = song.localPath || ""
+                song.downloaded = true
+                song.localPath = newPath
+                song.localLrcPath = lrcPath
                 song.hasLrc = !!(d && d.lrc)
+                song.level = newLevel
+                if (oldPath !== "" && oldPath !== newPath) {
+                    delete root.downloadedLevelsByPath[oldPath]
+                    delete root.downloadedPathsByName[String(song.name || "").trim().toLowerCase()]
+                }
             }
             if (ok) {
-                root.downloadedPaths[String(song.id)] = d.path || song.localPath || ""
-                root.downloadedPathsByName[String(song.name || "").trim().toLowerCase()] = d.path || song.localPath || ""
+                var sid = String(song.id)
+                root.downloadedPaths[sid] = newPath
+                root.downloadedPathsByName[String(song.name || "").trim().toLowerCase()] = newPath
+                root.downloadedLevels[sid] = newLevel
+                root.downloadedLevelsByPath[newPath] = newLevel
                 var found = false
                 for (var di = 0; di < root.downloadedIds.length; di++) {
-                    if (root.downloadedIds[di] == song.id) { found = true; break }
+                    if (String(root.downloadedIds[di]) === sid) { found = true; break }
                 }
                 if (!found) root.downloadedIds.push(song.id)
+                // 更新已下载文件缓存，供系统播放页切歌后 UI 同步
+                var files = root.downloadedFiles.slice(0)
+                var replaced = false
+                for (var fi = 0; fi < files.length; ++fi) {
+                    if (String(files[fi].id) === sid) {
+                        files[fi] = {
+                            id: sid, name: song.name || files[fi].name,
+                            artist: song.artist || files[fi].artist,
+                            path: newPath, lrcPath: lrcPath, hasLrc: song.hasLrc,
+                            level: newLevel, index: files[fi].index || 0
+                        }
+                        replaced = true
+                        break
+                    }
+                }
+                if (!replaced) {
+                    files.push({
+                        id: sid, name: song.name || "", artist: song.artist || "",
+                        path: newPath, lrcPath: lrcPath, hasLrc: !!song.hasLrc,
+                        level: newLevel, index: 0
+                    })
+                }
+                root.downloadedFiles = files
             }
             for (var pi = 0; pi < playlist.length; pi++) {
-                if (playlist[pi].id == song.id) {
-                    playlist[pi].downloaded = ok
-                    playlist[pi].localPath = song.localPath
-                    playlist[pi].localLrcPath = song.localLrcPath
+                if (String(playlist[pi].id) === String(song.id)) {
+                    if (ok) {
+                        playlist[pi].downloaded = true
+                        playlist[pi].localPath = newPath
+                        playlist[pi].localLrcPath = lrcPath
+                        playlist[pi].hasLrc = !!(d && d.lrc)
+                        playlist[pi].level = newLevel
+                    }
                     break
                 }
             }
-            if (currentSong && currentSong.id == song.id) {
-                currentSong.downloaded = ok
-                currentSong.localPath = song.localPath
-                currentSong.localLrcPath = song.localLrcPath
+            if (currentSong && String(currentSong.id) === String(song.id) && ok) {
+                currentSong.downloaded = true
+                currentSong.localPath = newPath
+                currentSong.localLrcPath = lrcPath
+                currentSong.hasLrc = !!(d && d.lrc)
+                currentSong.level = newLevel
             }
             root.downloadTick += 1
             var msg
             if (!ok) msg = "下载失败: " + ((d && (d.msg || d.message)) || "")
-            else if (song && song.hasLrc) msg = "下载完成：歌曲 + 歌词"
-            else msg = "下载完成（暂无歌词）"
+            else if (wasUpgraded) msg = "已升级音质：" + Fmt.levelLabel(newLevel)
+            else if (wasExisted) msg = "已存在：" + Fmt.levelLabel(newLevel)
+            else if (song && song.hasLrc) msg = "下载完成：" + Fmt.levelLabel(newLevel) + " + 歌词"
+            else msg = "下载完成（" + Fmt.levelLabel(newLevel) + "）"
+            transferLabel = ok ? "下载完成" : "下载失败"
             showToast(msg)
             transferStatusTimer.stop()
         }, function(e) {
             transferBusy = false
+            transferSpeed = 0
+            transferPaused = false
             transferLabel = "下载失败"
             localDownloading = false
             transferStatusTimer.stop()
             showToast("下载错误: " + e)
         })
-        showToast("开始下载：" + song.name + "（" + root.qualityLabel(q) + "，含歌词）")
+        if (upgrading) showToast("开始升级音质：" + song.name + " → " + Fmt.levelLabel(q))
+        else showToast("开始下载：" + song.name + "（" + Fmt.levelLabel(q) + "，含歌词）")
+    }
+
+    function togglePauseDownload() {
+        if (root.transferPaused) {
+            root.transferPaused = false
+            ApiClient.resumeDownload(function(d) {
+                root.transferPaused = false
+            }, function(e) {
+                root.transferPaused = true
+                root.showToast("继续下载失败: " + e)
+            })
+        } else {
+            root.transferPaused = true
+            ApiClient.pauseDownload(function(d) {
+                root.transferPaused = true
+            }, function(e) {
+                root.transferPaused = false
+                root.showToast("暂停失败: " + e)
+            })
+        }
     }
 
     function pollTransferStatus() {
@@ -1107,11 +1289,15 @@ Rectangle {
             }
             root.transferBusy = s.running === true
             root.transferProgress = Math.max(0, Math.min(1, (s.total && s.total > 0) ? s.done / s.total : (s.percent || 0) / 100))
-            root.transferLabel = (s.action === "download" ? "下载中" : (s.action === "cache" ? "缓存中" : "处理中"))
+            root.transferSpeed = s.speed || 0
+            root.transferPaused = s.paused === true
+            root.transferLabel = (s.action === "download" ? (root.transferPaused ? "已暂停" : "下载中") : (s.action === "cache" ? "缓存中" : "处理中"))
             root.transferFileName = s.fileName || root.transferFileName
             if (!s.running && s.finished) {
                 transferStatusTimer.stop()
                 root.transferBusy = false
+                root.transferSpeed = 0
+                root.transferPaused = false
                 root.transferLabel = "完成"
             }
         }, function() {})
@@ -1140,10 +1326,12 @@ Rectangle {
         width: parent.width - 16
         height: 50
         z: 70
-        title: root.transferLabel !== "" ? root.transferLabel : "下载中"
+        title: root.transferPaused ? "已暂停" : (root.transferLabel !== "" ? root.transferLabel : "下载中")
         detail: root.transferFileName !== "" ? root.transferFileName : "正在准备下载…"
         progress: root.transferProgress
-        phase: root.transferLabel === "下载失败" ? "error" : "running"
+        speedText: root.transferPaused ? "已暂停" : Fmt.speed(root.transferSpeed)
+        phase: root.transferLabel === "下载失败" ? "error" : (root.transferPaused ? "paused" : "running")
+        onTogglePauseClicked: root.togglePauseDownload()
     }
 
     // ── Toast ──

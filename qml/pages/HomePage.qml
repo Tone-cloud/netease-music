@@ -21,6 +21,7 @@ Rectangle {
     signal openDaily()
     signal openPersonalFM()
     signal openPlayer()
+    signal toastRequested(string msg)
 
     property var currentSong: null
     property string playState: "idle"
@@ -29,6 +30,8 @@ Rectangle {
     property var recommendList: []
     property var cards: []
     property bool loadingRecommend: false
+    property bool loadingMoreRecommend: false
+    property int recommendOffset: 0
     property string lastRecommendDay: ""
     property var rankList: []
     property bool loadingRank: false
@@ -79,6 +82,7 @@ Rectangle {
             if (d && d.code === 200) {
                 var list = d.recommend || d.playlists || []
                 homePage.recommendList = list.slice(0, 12)
+                homePage.recommendOffset = 0
                 homePage.rebuildCards()
                 homePage.lastRecommendDay = homePage.todayStr()
                 if (cb) cb(true)
@@ -90,6 +94,44 @@ Rectangle {
             homePage.loadingRecommend = false
             if (homePage.cards.length === 0) homePage.rebuildCards()
             if (cb) cb(false)
+        })
+    }
+
+    // 换一批：拉取下一批推荐歌单并替换当前卡片（不改动分类子页数据）
+    function refreshRecommend() {
+        if (homePage.loadingRecommend || homePage.loadingMoreRecommend) return
+        homePage.loadingMoreRecommend = true
+        var nextOffset = homePage.recommendOffset + 12
+        ApiClient.recommendMore(nextOffset, function(d) {
+            homePage.loadingMoreRecommend = false
+            if (d && d.code === 200) {
+                var arr = d.result || d.recommend || d.playlists || []
+                var out = []
+                for (var i = 0; i < arr.length; ++i) {
+                    var p = arr[i]
+                    if (!p || p.id === undefined) continue
+                    out.push({
+                        id: p.id,
+                        name: p.name || "推荐歌单",
+                        picUrl: p.picUrl || p.coverImgUrl || p.cover || "",
+                        playcount: p.playcount || p.playCount || 0
+                    })
+                }
+                if (out.length > 0) {
+                    homePage.recommendOffset = nextOffset
+                    homePage.recommendList = out.slice(0, 12)
+                    homePage.rebuildCards()
+                    homePage.toastRequested("已换一批")
+                } else {
+                    homePage.recommendOffset = 0
+                    homePage.toastRequested("没有更多推荐歌单")
+                }
+            } else {
+                homePage.toastRequested("换一批失败，请稍后重试")
+            }
+        }, function(e) {
+            homePage.loadingMoreRecommend = false
+            homePage.toastRequested("换一批失败，请稍后重试")
         })
     }
 
@@ -448,20 +490,63 @@ Rectangle {
             font.hintingPreference: Theme.textHinting
             renderType: Theme.textRender
         }
-        Text {
+        Row {
             anchors.right: parent.right
             anchors.rightMargin: 8
-            y: 83
-            text: "更多 ›"
-            color: Theme.cSub
-            font.pixelSize: Theme.fsSub
-            font.family: Theme.fontFamily
-            font.hintingPreference: Theme.textHinting
-            renderType: Theme.textRender
-            MouseArea {
-                anchors.fill: parent
-                anchors.margins: -5
-                onClicked: homePage.openCategoryView("全部", "热门歌单")
+            y: 80
+            spacing: 7
+
+            // 换一批
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: refreshRow.width + 12
+                height: 18
+                radius: 9
+                color: refreshMouse.pressed ? Theme.bgTertiary : "transparent"
+                border.width: 1
+                border.color: refreshMouse.pressed ? Theme.primary : Theme.border
+                Row {
+                    id: refreshRow
+                    anchors.centerIn: parent
+                    spacing: 2
+                    AppIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: 9
+                        name: "refresh-cw"
+                        color: homePage.loadingMoreRecommend ? Theme.cOff : Theme.cRedSoft
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: homePage.loadingMoreRecommend ? "换…" : "换一批"
+                        color: homePage.loadingMoreRecommend ? Theme.cOff : Theme.cSub
+                        font.pixelSize: Theme.fsCap
+                        font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
+                        renderType: Theme.textRender
+                    }
+                }
+                MouseArea {
+                    id: refreshMouse
+                    anchors.fill: parent
+                    anchors.margins: -4
+                    enabled: !homePage.loadingMoreRecommend
+                    onClicked: homePage.refreshRecommend()
+                }
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: "更多 ›"
+                color: Theme.cSub
+                font.pixelSize: Theme.fsSub
+                font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
+                renderType: Theme.textRender
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -5
+                    onClicked: homePage.openCategoryView("全部", "热门歌单")
+                }
             }
         }
 

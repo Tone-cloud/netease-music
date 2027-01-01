@@ -13,11 +13,16 @@ Item {
     property string actionIcon: ""
     property bool actionVisible: actionText !== "" || actionIcon !== ""
     property bool actionAccent: false
+    property string secondaryText: ""
+    property string secondaryIcon: ""
+    property bool secondaryVisible: secondaryText !== "" || secondaryIcon !== ""
+    property bool secondaryAccent: false
     property bool showBack: true
     property color titleColor: Theme.cBright
 
     signal backClicked()
     signal actionClicked()
+    signal secondaryClicked()
 
     Rectangle {
         id: backBtn
@@ -41,7 +46,9 @@ Item {
     Column {
         anchors.left: bar.showBack ? backBtn.right : parent.left
         anchors.leftMargin: bar.showBack ? 6 : 8
-        anchors.right: action.visible ? action.left : parent.right
+        anchors.right: (bar.actionVisible && bar.secondaryVisible) ? secondary.left
+                     : (bar.actionVisible ? action.left
+                        : (bar.secondaryVisible ? secondary.left : parent.right))
         anchors.rightMargin: 6
         anchors.verticalCenter: parent.verticalCenter
         spacing: 0
@@ -71,6 +78,51 @@ Item {
             renderType: Theme.textRender
             elide: Text.ElideRight
             maximumLineCount: 1
+        }
+    }
+
+    // 次要按钮（位于主操作按钮左侧）
+    Rectangle {
+        id: secondary
+        visible: bar.secondaryVisible
+        x: (action.visible ? action.x : parent.width) - width - 4
+        y: 2
+        width: bar.secondaryIcon !== "" && bar.secondaryText === "" ? 28
+               : Math.max(30, secondaryLabel.implicitWidth + (bar.secondaryIcon !== "" ? 34 : 18))
+        height: 24
+        radius: 12
+        color: bar.secondaryAccent ? Theme.cRed : (secondaryMouse.pressed ? Theme.border : Theme.bgSecondary)
+        border.width: 1
+        border.color: bar.secondaryAccent ? Theme.cRed : Theme.border
+
+        Row {
+            anchors.centerIn: parent
+            spacing: 3
+            AppIcon {
+                visible: bar.secondaryIcon !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                size: 12
+                name: bar.secondaryIcon
+                color: bar.secondaryAccent ? "#FFFFFF" : Theme.cText
+            }
+            Text {
+                id: secondaryLabel
+                visible: bar.secondaryText !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                text: bar.secondaryText
+                color: bar.secondaryAccent ? "#FFFFFF" : Theme.cText
+                font.pixelSize: Theme.fsSub
+                font.weight: bar.secondaryAccent ? Font.Medium : Font.Normal
+                font.family: Theme.fontFamily
+                font.hintingPreference: Theme.textHinting
+                renderType: Theme.textRender
+            }
+        }
+        MouseArea {
+            id: secondaryMouse
+            anchors.fill: parent
+            anchors.margins: -4
+            onClicked: bar.secondaryClicked()
         }
     }
 

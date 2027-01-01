@@ -30,14 +30,21 @@ Rectangle {
     property string currentSongId: ""
     property bool playing: false
     property var downloadedIds: []
+    property var downloadedLevels: ({})
+    property var pathResolver: null
     property int downloadTick: 0
 
     // 批量下载状态
     property bool batchDownloading: false
     property bool batchJustDone: false
+    property bool batchPaused: false
+    property bool batchCancelled: false
     property int batchTotal: 0
     property int batchDone: 0
     property int batchFailed: 0
+    property int batchUpgraded: 0
+    property int batchSession: 0
+    property real batchSpeed: 0
     property string batchCurrentName: ""
     property real batchCurrentProgress: 0
     property string batchQuality: "standard"
@@ -45,22 +52,21 @@ Rectangle {
     // 列表滚动时暂停封面加载；停止 130ms 后恢复
     property bool imagesActive: true
 
-    readonly property string batchQualityLabel: {
-        if (batchQuality === "exhigh") return "极高 320k"
-        if (batchQuality === "higher") return "较高 192k"
-        return "标准 128k"
-    }
+    readonly property string batchQualityLabel: Fmt.levelLabel(batchQuality)
     readonly property real batchOverall: {
         if (batchTotal <= 0) return 0
         if (!batchDownloading) return 1
         return Math.max(0, Math.min(1, (batchDone + batchCurrentProgress) / batchTotal))
     }
     readonly property string batchTitle: {
-        if (batchDownloading)
+        if (batchDownloading) {
+            if (batchPaused) return "已暂停 " + Math.min(batchDone + 1, batchTotal) + "/" + batchTotal
             return "正在下载 " + Math.min(batchDone + 1, batchTotal) + "/" + batchTotal
+        }
         if (batchFailed >= batchTotal && batchTotal > 0)
             return "下载失败"
-        return "下载完成 · " + batchDone + " 首" + (batchFailed > 0 ? "，失败 " + batchFailed : "")
+        return "下载完成 · " + batchDone + " 首" + (batchUpgraded > 0 ? "（升级 " + batchUpgraded + "）" : "")
+                + (batchFailed > 0 ? "，失败 " + batchFailed : "")
     }
     readonly property string batchDetail: {
         if (batchDownloading)
@@ -70,7 +76,7 @@ Rectangle {
                 : (batchQualityLabel + " · 歌单「" + playlistName + "」")
     }
     readonly property string batchState: {
-        if (batchDownloading) return "running"
+        if (batchDownloading) return batchPaused ? "paused" : "running"
         return (batchFailed >= batchTotal && batchTotal > 0) ? "error" : "done"
     }
 
@@ -88,11 +94,26 @@ Rectangle {
         var tick = playlistPage.downloadTick // 已下载列表变化时触发刷新
         if (tick < 0 || !song) return false
         if (song.downloaded === true) return true
+        if (song.localPath && song.localPath !== "") return true
+        if (playlistPage.pathResolver) {
+            var p = playlistPage.pathResolver(song)
+            if (p !== undefined && p !== null && p !== "") return true
+        }
         var ids = playlistPage.downloadedIds || []
         for (var i = 0; i < ids.length; ++i) {
             if (String(ids[i]) === String(song.id)) return true
         }
         return false
+    }
+
+    function songLevel(song) {
+        var tick = playlistPage.downloadTick
+        if (tick < 0 || !song) return ""
+        if (song.level && song.level !== "") return Fmt.normalizeLevel(song.level)
+        var map = playlistPage.downloadedLevels || ({})
+        var byId = map[String(song.id)]
+        if (byId) return Fmt.normalizeLevel(byId)
+        return ""
     }
 
     Timer {
@@ -255,7 +276,9 @@ Rectangle {
         title: playlistPage.batchTitle
         detail: playlistPage.batchDetail
         progress: playlistPage.batchOverall
+        speedText: playlistPage.batchPaused ? "已暂停" : Fmt.speed(playlistPage.batchSpeed)
         phase: playlistPage.batchState
+        onTogglePauseClicked: playlistPage.toggleBatchPause()
     }
 
     // ── 加载骨架 ──
@@ -333,6 +356,8 @@ Rectangle {
             readonly property bool playingHere: playlistPage.isCurrentSong(modelData) && playlistPage.playing
             readonly property bool current: playlistPage.isCurrentSong(modelData)
             readonly property bool downloaded: playlistPage.isDownloaded(modelData)
+            readonly property string lvlShort: Fmt.levelShort(playlistPage.songLevel(modelData))
+            readonly property bool hasLevel: downloaded && lvlShort !== ""
 
             Behavior on color { ColorAnimation { duration: 80 } }
 
@@ -389,7 +414,7 @@ Rectangle {
 
             Column {
                 x: 42; y: 4
-                width: parent.width - 42 - 36
+                width: parent.width - 42 - (songItem.hasLevel ? 86 : 36)
                 spacing: 0
 
                 Text {
@@ -414,6 +439,31 @@ Rectangle {
                     renderType: Theme.textRender
                     elide: Text.ElideRight
                     maximumLineCount: 1
+                }
+            }
+
+            // 已下载音质徽标（短标签）
+            Rectangle {
+                visible: songItem.hasLevel
+                anchors.right: parent.right
+                anchors.rightMargin: 36
+                anchors.verticalCenter: parent.verticalCenter
+                width: lvlLabel.implicitWidth + 10
+                height: 15
+                radius: 7
+                color: Theme.withAlpha(Theme.cGreen, 0.14)
+                border.width: 1
+                border.color: Theme.withAlpha(Theme.cGreen, 0.36)
+                Text {
+                    id: lvlLabel
+                    anchors.centerIn: parent
+                    text: songItem.lvlShort
+                    color: Theme.cGreen
+                    font.pixelSize: Theme.fsMini
+                    font.weight: Font.Medium
+                    font.family: Theme.fontFamily
+                    font.hintingPreference: Theme.textHinting
+                    renderType: Theme.textRender
                 }
             }
 
@@ -460,9 +510,10 @@ Rectangle {
         playlistPage.songs = []
         playlistPage.coverImgUrl = ""
         playlistPage.playCount = 0
-        doneHideTimer.stop()
-        playlistPage.batchDownloading = false
-        playlistPage.batchJustDone = false
+        if (!playlistPage.batchDownloading) {
+            doneHideTimer.stop()
+            playlistPage.batchJustDone = false
+        }
 
         if (id === "daily") {
             playlistPage.playlistName = "每日推荐"
@@ -556,10 +607,10 @@ Rectangle {
         })
     }
 
-    // ── 批量下载（level: standard | higher | exhigh）──
+    // ── 批量下载（8 档音质，界面提供 6 档选项）──
     function startBatchDownload(level) {
         if (playlistPage.songs.length === 0 || playlistPage.batchDownloading) return
-        if (level !== "higher" && level !== "exhigh") level = "standard"
+        level = Fmt.normalizeLevel(level)
         playlistPage.batchQuality = level
         var taskList = []
         for (var i = 0; i < playlistPage.songs.length; i++) {
@@ -568,6 +619,11 @@ Rectangle {
         }
         doneHideTimer.stop()
         playlistPage.batchJustDone = false
+        playlistPage.batchPaused = false
+        playlistPage.batchCancelled = false
+        playlistPage.batchSpeed = 0
+        playlistPage.batchUpgraded = 0
+        playlistPage.batchSession = 0
         playlistPage.batchTotal = taskList.length
         playlistPage.batchDone = 0
         playlistPage.batchFailed = 0
@@ -577,10 +633,11 @@ Rectangle {
 
         ApiClient.batchStart(taskList, level, function(d) {
             if (d && d.code === 200) {
-                batchStatusTimer.start()
+                playlistPage.batchSession = d.session || 0
+                batchStatusTimer.restart()
             } else {
                 playlistPage.batchDownloading = false
-                playlistPage.toastMessage("批量下载启动失败，请稍后重试")
+                playlistPage.toastMessage((d && d.msg) ? ("批量下载启动失败：" + d.msg) : "批量下载启动失败，请稍后重试")
             }
         }, function(e) {
             playlistPage.batchDownloading = false
@@ -588,14 +645,39 @@ Rectangle {
         })
     }
 
+    function toggleBatchPause() {
+        if (!playlistPage.batchDownloading) return
+        if (playlistPage.batchPaused) {
+            playlistPage.batchPaused = false
+            ApiClient.resumeDownload(function(d) {
+                playlistPage.batchPaused = false
+            }, function(e) {
+                playlistPage.batchPaused = true
+                playlistPage.toastMessage("继续下载失败：" + e)
+            })
+        } else {
+            playlistPage.batchPaused = true
+            ApiClient.pauseDownload(function(d) {
+                playlistPage.batchPaused = true
+            }, function(e) {
+                playlistPage.batchPaused = false
+                playlistPage.toastMessage("暂停失败：" + e)
+            })
+        }
+    }
+
     function finishBatch() {
         batchStatusTimer.stop()
         batchStatusTimer.running = false
         if (!playlistPage.batchDownloading) return
         playlistPage.batchDownloading = false
+        playlistPage.batchPaused = false
+        playlistPage.batchSpeed = 0
         playlistPage.batchJustDone = true
         doneHideTimer.restart()
-        if (playlistPage.batchFailed >= playlistPage.batchTotal && playlistPage.batchTotal > 0) {
+        if (playlistPage.batchCancelled) {
+            playlistPage.toastMessage("已取消批量下载")
+        } else if (playlistPage.batchFailed >= playlistPage.batchTotal && playlistPage.batchTotal > 0) {
             playlistPage.toastMessage("批量下载失败，请检查网络")
         } else if (playlistPage.batchFailed > 0) {
             playlistPage.toastMessage("下载完成：" + playlistPage.batchDone + " 首成功，" + playlistPage.batchFailed + " 首失败")
@@ -609,8 +691,15 @@ Rectangle {
         ApiClient.batchStatus(function(d) {
             if (d && d.code === 200 && d.status) {
                 var s = d.status
+                // 仅接收当前批次的状态，忽略上一轮残留任务
+                if (playlistPage.batchSession > 0 && s.session > 0 && s.session !== playlistPage.batchSession)
+                    return
                 playlistPage.batchDone = (s.done || 0) + (s.skipped || 0)
+                playlistPage.batchUpgraded = s.upgraded || 0
                 playlistPage.batchFailed = s.failed || 0
+                playlistPage.batchPaused = s.paused === true
+                playlistPage.batchSpeed = s.paused === true ? 0 : (s.speed || 0)
+                playlistPage.batchCancelled = s.cancelled === true
                 playlistPage.batchCurrentName = s.currentName || ""
                 if (s.finished || s.cancelled || !s.running) {
                     playlistPage.batchCurrentProgress = 0
@@ -623,13 +712,16 @@ Rectangle {
                 var s = d.status
                 playlistPage.batchCurrentProgress = s.total > 0
                         ? Math.max(0, Math.min(1, s.done / s.total)) : 0
+                if (playlistPage.batchDownloading) {
+                    if (s.speed !== undefined && s.speed >= 0) playlistPage.batchSpeed = s.speed || 0
+                }
             }
         }, function(e) {})
     }
 
     Timer {
         id: batchStatusTimer
-        interval: 1000
+        interval: 500
         repeat: true
         onTriggered: playlistPage.checkBatchStatus()
     }

@@ -14,10 +14,10 @@ Item {
     readonly property color cSurface3:  "#2E3039"
     readonly property color cBorder:    "#2C2D34"
     readonly property color cBorderHi:  "#3A3C46"
-    readonly property color cText:      "#DCE0E8"
-    readonly property color cBright:    "#F5F6FA"
-    readonly property color cSub:       "#A5A7B0"
-    readonly property color cOff:       "#82858F"
+    readonly property color cText:      "#E2E5EC"
+    readonly property color cBright:    "#F7F8FB"
+    readonly property color cSub:       "#AEB1BA"
+    readonly property color cOff:       "#8F929C"
     readonly property color cRed:       "#E0453C"
     readonly property color cRedHi:     "#F05A50"
     readonly property color cRedSoft:   "#FF938A"
@@ -57,13 +57,15 @@ Item {
     readonly property color warning:      cGold
 
     // ── 字号（320×170 下的统一刻度）──
+    // 小字号清晰度：全部取整像素（配合 QtRendering + PreferNoHinting），
+    // 8px 以下小字在深色底上易糊，最小档提升到 9px 并提高次要文字对比度。
     readonly property int fsDisplay: 26
     readonly property int fsTitle:   15
     readonly property int fsHead:    13
     readonly property int fsBody:    11
     readonly property int fsSub:     10
     readonly property int fsCap:     9
-    readonly property int fsMini:    8
+    readonly property int fsMini:    9
 
     // 旧页面别名
     readonly property int fontTiny: 10

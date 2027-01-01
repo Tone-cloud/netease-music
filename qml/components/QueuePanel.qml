@@ -1,5 +1,6 @@
 import QtQuick 2.12
 import "."
+import "Format.js" as Fmt
 
 // 全局播放队列弹层（Bili 风格卡片）：点击背景或关闭钮关闭；
 // 队列行显示序号 / 播放中指示 / 歌曲名 / 已下载或「未下载」下载按钮（复用 Icons.js 图标）。
@@ -12,12 +13,42 @@ Rectangle {
 
     property var playlist: []
     property int currentIndex: -1
+    property var downloadedIds: []
+    property var downloadedLevels: ({})
+    property var pathResolver: null
 
     signal closeClicked()
     signal indexClicked(int index)
     signal downloadClicked(var song)
 
     function open() { visible = true }
+
+    function isDownloaded(song) {
+        if (!song) return false
+        if (song.isLocal === true) return true
+        if (song.downloaded === true) return true
+        if (song.localPath && song.localPath !== "") return true
+        if (panel.pathResolver) {
+            var p = panel.pathResolver(song)
+            if (p && p !== "") return true
+        }
+        var id = String(song.id !== undefined && song.id !== null ? song.id : "")
+        if (id !== "" && panel.downloadedIds) {
+            for (var i = 0; i < panel.downloadedIds.length; ++i) {
+                if (String(panel.downloadedIds[i]) === id) return true
+            }
+        }
+        return false
+    }
+
+    function songLevel(song) {
+        if (!song) return ""
+        if (song.level && song.level !== "") return song.level
+        var id = String(song.id !== undefined && song.id !== null ? song.id : "")
+        if (id !== "" && panel.downloadedLevels && panel.downloadedLevels[id])
+            return panel.downloadedLevels[id]
+        return ""
+    }
 
     MouseArea {
         anchors.fill: parent
@@ -114,7 +145,9 @@ Rectangle {
                 height: 30
                 radius: 8
                 readonly property bool isCurrent: index === panel.currentIndex
-                readonly property bool downloaded: modelData.downloaded === true
+                readonly property bool downloaded: panel.isDownloaded(modelData)
+                readonly property string levelShort: Fmt.levelShort(panel.songLevel(modelData))
+                readonly property bool hasLevel: downloaded && levelShort !== ""
                 color: isCurrent ? Theme.cRedTint
                        : (rowMouse.pressed ? Theme.cSurface2 : "transparent")
                 border.width: isCurrent ? 1 : 0
@@ -150,7 +183,7 @@ Rectangle {
                     anchors.left: parent.left
                     anchors.leftMargin: 27
                     anchors.right: parent.right
-                    anchors.rightMargin: row.downloaded ? 26 : 64
+                    anchors.rightMargin: row.hasLevel ? 44 : (row.downloaded ? 26 : 64)
                     anchors.verticalCenter: parent.verticalCenter
                     text: modelData.name || "未知歌曲"
                     color: row.isCurrent ? Theme.cRedSoft : Theme.cBright
@@ -163,9 +196,34 @@ Rectangle {
                     maximumLineCount: 1
                 }
 
-                // 已下载：绿色勾标
+                // 已下载：显示音质短标（未知音质时退回绿色勾标）
+                Rectangle {
+                    visible: row.hasLevel
+                    anchors.right: parent.right
+                    anchors.rightMargin: 5
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: lvlText.implicitWidth + 10
+                    height: 16
+                    radius: 8
+                    color: Theme.withAlpha(Theme.cGreen, 0.14)
+                    border.width: 1
+                    border.color: Theme.withAlpha(Theme.cGreen, 0.36)
+                    Text {
+                        id: lvlText
+                        anchors.centerIn: parent
+                        text: row.levelShort
+                        color: Theme.cGreen
+                        font.pixelSize: 8
+                        font.weight: Font.Medium
+                        font.family: Theme.fontFamily
+                        font.hintingPreference: Theme.textHinting
+                        renderType: Theme.textRender
+                    }
+                }
+
+                // 已下载（无音质信息）：绿色勾标
                 AppIcon {
-                    visible: row.downloaded
+                    visible: row.downloaded && !row.hasLevel
                     anchors.right: parent.right
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
@@ -221,7 +279,7 @@ Rectangle {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     anchors.right: parent.right
-                    anchors.rightMargin: row.downloaded ? 26 : 64
+                    anchors.rightMargin: row.hasLevel ? 44 : (row.downloaded ? 26 : 64)
                     onClicked: panel.indexClicked(index)
                 }
             }

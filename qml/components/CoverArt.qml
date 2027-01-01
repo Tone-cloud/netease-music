@@ -2,7 +2,8 @@ import QtQuick 2.12
 import "ImageUrl.js" as ImageUrl
 
 // 圆角 / 圆形封面：按需加载 + 缩略图 CDN + Canvas 裁剪绘制。
-// active=false（列表滚动/延迟加载）时卸载 Canvas 与位图，只保留渐变占位；
+// active=false（列表滚动/离屏）时只暂停「新图片」的加载，已绘制的图片保持显示，
+// 不卸载 Canvas、不清空位图 —— 修复滚动后图片变纯色渐变底的问题。
 // 图片地址自动追加 ?param=WxH，避免下载原图；Canvas 复用 Qt 的 pixmap 缓存。
 Item {
     id: root
@@ -17,9 +18,9 @@ Item {
     implicitWidth: 36
     implicitHeight: 36
 
-    readonly property bool ready: active && source.length > 0 && width > 0 && height > 0
+    readonly property bool hasSource: source.length > 0 && width > 0 && height > 0
     readonly property int px: Math.max(32, Math.round(Math.max(width, height) * 2))
-    readonly property string imgUrl: ready ? ImageUrl.sized(source, px, px) : ""
+    readonly property string imgUrl: hasSource ? ImageUrl.sized(source, px, px) : ""
 
     Rectangle {
         anchors.fill: parent
@@ -35,7 +36,7 @@ Item {
         visible: root.showPlaceholder && root.source.length === 0
         text: "♪"
         color: "#B3FFFFFF"
-        font.pixelSize: Math.max(8, Math.round(Math.min(root.width, root.height) * 0.42))
+        font.pixelSize: Math.max(9, Math.round(Math.min(root.width, root.height) * 0.42))
         font.family: Theme.fontFamily
         font.hintingPreference: Theme.textHinting
         renderType: Theme.textRender
@@ -44,37 +45,52 @@ Item {
     Loader {
         id: canvasLoader
         anchors.fill: parent
-        active: root.imgUrl.length > 0
+        active: root.hasSource
         sourceComponent: Canvas {
             id: canvas
             anchors.fill: parent
             antialiasing: true
 
-            property string loadedUrl: ""
+            property string renderedUrl: ""
+            property string pendingUrl: ""
 
             Component.onCompleted: requestPaint()
             onAvailableChanged: if (available) requestPaint()
-            onImageLoaded: requestPaint()
+            onImageLoaded: {
+                pendingUrl = ""
+                requestPaint()
+            }
 
             Connections {
                 target: root
-                function onImgUrlChanged() {
-                    if (canvasLoader.item) canvasLoader.item.requestPaint()
+                function onImgUrlChanged() { canvas.requestPaint() }
+                function onWidthChanged() { canvas.requestPaint() }
+                function onHeightChanged() { canvas.requestPaint() }
+                function onActiveChanged() {
+                    // 恢复可见时重新尝试加载尚未开始/未完成的图片
+                    if (root.active) canvas.pendingUrl = ""
+                    canvas.requestPaint()
                 }
-                function onWidthChanged() { if (canvasLoader.item) canvasLoader.item.requestPaint() }
-                function onHeightChanged() { if (canvasLoader.item) canvasLoader.item.requestPaint() }
             }
 
             onPaint: {
                 var ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
-                if (!root.imgUrl) return
-                if (!isImageLoaded(root.imgUrl)) {
-                    if (loadedUrl !== "" && loadedUrl !== root.imgUrl) unloadImage(loadedUrl)
-                    loadImage(root.imgUrl)
-                    loadedUrl = root.imgUrl
+                var url = root.imgUrl
+                if (!url) return
+                if (!isImageLoaded(url)) {
+                    if (pendingUrl !== url) {
+                        pendingUrl = url
+                        if (renderedUrl !== "" && renderedUrl !== url) {
+                            unloadImage(renderedUrl)
+                            renderedUrl = ""
+                        }
+                        if (root.active) loadImage(url)
+                    }
                     return
                 }
+                renderedUrl = url
+                pendingUrl = ""
                 var w = width
                 var h = height
                 ctx.save()
@@ -95,7 +111,7 @@ Item {
                     ctx.closePath()
                 }
                 ctx.clip()
-                ctx.drawImage(root.imgUrl, 0, 0, w, h)
+                ctx.drawImage(url, 0, 0, w, h)
                 ctx.restore()
             }
         }

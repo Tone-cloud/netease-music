@@ -20,6 +20,7 @@ SOURCES += \
     src/app/LocalLibrary.cpp \
     src/app/NeteaseDownloads.cpp \
     src/app/NeteaseApi.cpp \
+    src/app/SystemPlayerHook.cpp \
     src/player/NeteasePlayer.cpp
 
 HEADERS += \
@@ -30,6 +31,7 @@ HEADERS += \
     src/app/LocalLibrary.h \
     src/app/NeteaseDownloads.h \
     src/app/NeteaseApi.h \
+    src/app/SystemPlayerHook.h \
     src/player/NeteasePlayer.h
 
 # QtQml 手动包含（交叉编译时 qmake 的 qml 模块检测可能失败，沿用原方案）
